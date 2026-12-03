@@ -1685,6 +1685,14 @@ input[type="range"]:disabled { opacity: 0.6; }
 .throne-fly-wing-l { transform-origin: 100% 30%; }
 .throne-fly-wing-r { transform-origin: 0% 30%; }
 @keyframes throne-fly-buzz { from { transform: scaleX(1); } to { transform: scaleX(0.25); } }
+/* 蒼蠅聲開關（王座下方；--primary-deep on --surface 對比足夠，焦點框同 .mascot-wake） */
+.throne-sound {
+  display: block; margin: -0.35rem auto 0.5rem; padding: 0.3rem 0.85rem; min-height: 32px;
+  border: 1px solid var(--surface-tint); border-radius: 999px; background: var(--surface);
+  color: var(--primary-deep); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer;
+}
+.throne-sound[aria-pressed="false"] { color: var(--silver-dim); }
+.throne-sound:focus-visible { outline: 3px solid var(--starlight); outline-offset: 2px; }
 /* 停著：翅膀收攏不拍，偶爾搓搓手（整隻輕輕抖一下） */
 .throne-fly[data-landed="1"] .throne-fly-wing { animation: none; transform: scaleX(0.55); }
 .throne-fly[data-landed="1"] svg { animation: throne-fly-rub 2.2s steps(2) infinite; }

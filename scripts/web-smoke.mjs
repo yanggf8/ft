@@ -233,6 +233,15 @@ async function main() {
       step('首頁王座蒼蠅飛進來、頭跟著轉、眼珠與尾巴在、不撐捲軸',
         fly.found && fly.seen && fly.yaw > 0.5 && fly.eyes > 0 && fly.tail > 0 && fly.ovf <= 0,
         JSON.stringify(fly));
+      // 蒼蠅聲開關：切到關（aria-pressed=false、記在 localStorage）再切回開（淨零：鍵被移除）
+      if (fly.found) {
+        const btn = p.locator('.throne-sound');
+        await btn.click(); await sleep(200);
+        const off = await p.evaluate(() => [document.querySelector('.throne-sound')?.getAttribute('aria-pressed'), localStorage.getItem('mascot_fly_sound')]);
+        await btn.click(); await sleep(200);
+        const on = await p.evaluate(() => [document.querySelector('.throne-sound')?.getAttribute('aria-pressed'), localStorage.getItem('mascot_fly_sound')]);
+        step('首頁蒼蠅聲開關可切換並記住', off[0] === 'false' && off[1] === 'off' && on[0] === 'true' && on[1] === null, JSON.stringify({ off, on }));
+      }
       await p.close();
     }
 

@@ -6,17 +6,19 @@
 //! 一個 requestAnimationFrame 迴圈：每格先讀尺寸（上一格已繪製完，不會強制重排）、再寫——
 //! 蒼蠅用 `transform`，吉祥物用 `.throne` 上的 CSS 變數 `--yaw`（度）／`--look`（-1..1）／`--nod`（層框 %），
 //! 由 style.css `.throne-head`／`.stack-cell-c` 套用。座標以舞台寬為單位、原點在舞台左上，視窗縮放不會跑位。
-//! 減少動態效果或睡著時不啟動（頭停在正前方）。純裝飾、無聲音。
+//! 減少動態效果或睡著時不啟動（頭停在正前方）。純裝飾。
+//! 聲音（`throne_buzz.rs`）：使用者第一次按下頁面後才有，飛的時候小聲嗡嗡、停下就安靜；`muted` 由王座下的開關控制。
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use leptos::prelude::*;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
+use super::throne_buzz::Buzz;
 use super::throne_stacks::{THRONE_HEAD_ORIGIN, THRONE_HEAD_TURN, THRONE_STAGE_H};
 
 /// 蒼蠅可以停的地方（舞台寬 x%、舞台高 y%，由上往下）：椅背頂框、椅背兩側框、扶手頂、底座邊——
@@ -231,7 +233,7 @@ impl Fly {
     }
 }
 
-fn reduced_motion() -> bool {
+pub(super) fn reduced_motion() -> bool {
     web_sys::window()
         .and_then(|w| {
             w.match_media("(prefers-reduced-motion: reduce)")
@@ -247,15 +249,16 @@ fn reduced_motion() -> bool {
 pub fn ThroneFly(
     stage_ref: NodeRef<leptos::html::Div>,
     zone_ref: NodeRef<leptos::html::Div>,
+    /// 蒼蠅聲靜音（王座下的開關）
+    muted: RwSignal<bool>,
 ) -> impl IntoView {
     let fly_ref = NodeRef::<leptos::html::Div>::new();
-    // on_cleanup 要求 Send：用原子型別（wasm 單執行緒，等同 Cell）
+    // on_cleanup 要求 Send：用原子旗標（wasm 單執行緒，等同 Cell）。卸載後由下一格 rAF 收拾
+    // （拿掉事件監聽、關掉 AudioContext）——所以卸載時不取消 rAF。
     let alive = Arc::new(AtomicBool::new(true));
-    let raf_id = Arc::new(AtomicI32::new(0));
 
     Effect::new({
         let alive = alive.clone();
-        let raf_id = raf_id.clone();
         move |_| {
             let (Some(stage), Some(zone_el), Some(fly_el)) =
                 (stage_ref.get(), zone_ref.get(), fly_ref.get())
@@ -269,14 +272,41 @@ pub fn ThroneFly(
                 return;
             };
             let state = Rc::new(RefCell::new(None::<Fly>));
+            // 聲音：第一次按下（滑鼠／觸控／鍵盤）才建立 AudioContext（自動播放政策）
+            let buzz: Rc<RefCell<Option<Buzz>>> = Rc::new(RefCell::new(None));
+            let on_gesture: Closure<dyn FnMut()> = Closure::new({
+                let buzz = buzz.clone();
+                move || {
+                    let mut b = buzz.borrow_mut();
+                    if b.is_none() {
+                        *b = Buzz::new();
+                    }
+                }
+            });
+            for ev in ["pointerdown", "keydown"] {
+                let _ =
+                    win.add_event_listener_with_callback(ev, on_gesture.as_ref().unchecked_ref());
+            }
+            let doc = win.document();
             let tick: TickSlot = Rc::new(RefCell::new(None));
             let tick2 = tick.clone();
             let alive = alive.clone();
-            let raf_id2 = raf_id.clone();
             let win2 = win.clone();
+            let mut on_gesture = Some(on_gesture);
             *tick.borrow_mut() = Some(Closure::new(move |ms: f64| {
                 if !alive.load(Ordering::Relaxed) {
-                    // 元件已卸載：斷開閉包自我引用，讓它被回收
+                    // 元件已卸載：拿掉監聽、關聲音、斷開閉包自我引用，讓它被回收
+                    if let Some(g) = on_gesture.take() {
+                        for ev in ["pointerdown", "keydown"] {
+                            let _ = win2.remove_event_listener_with_callback(
+                                ev,
+                                g.as_ref().unchecked_ref(),
+                            );
+                        }
+                    }
+                    if let Some(b) = buzz.borrow_mut().take() {
+                        b.close();
+                    }
                     tick2.borrow_mut().take();
                     return;
                 }
@@ -338,30 +368,40 @@ pub fn ThroneFly(
                     );
                     let _ = fs.set_property("opacity", if fly.visible() { "1" } else { "0" });
                     let _ = fly_el.set_attribute("data-landed", if landed { "1" } else { "0" });
+
+                    // 嗡嗡聲：飛的時候才有，越快越高越大聲、離吉祥物近大聲一點，左右聲像跟著蒼蠅
+                    if let Some(b) = buzz.borrow().as_ref() {
+                        let hidden = doc.as_ref().is_some_and(|d| d.hidden());
+                        let on = !hidden && !muted.try_get_untracked().unwrap_or(true);
+                        b.set_running(on);
+                        if on {
+                            let flying = fly.visible() && !landed;
+                            let sp = (fly.v.0.hypot(fly.v.1) / MAX_SPEED).min(1.2);
+                            let near = 1.0 / (1.0 + 2.0 * (fly.p.0 - 0.5).hypot(fly.p.1 - 0.6));
+                            let level = if flying {
+                                (0.35 + 0.65 * sp.min(1.0)) * (0.4 + 0.6 * near)
+                            } else {
+                                0.0
+                            };
+                            let freq = 175.0 + 55.0 * sp + rnd_in(-6.0, 6.0);
+                            b.set(level, freq, (fly.p.0 - 0.5) / 0.8);
+                        }
+                    }
                 }
                 drop(st);
                 if let Some(cb) = tick2.borrow().as_ref() {
-                    if let Ok(id) = win2.request_animation_frame(cb.as_ref().unchecked_ref()) {
-                        raf_id2.store(id, Ordering::Relaxed);
-                    }
+                    let _ = win2.request_animation_frame(cb.as_ref().unchecked_ref());
                 }
             }));
-            let first = tick.borrow().as_ref().and_then(|cb| {
-                win.request_animation_frame(cb.as_ref().unchecked_ref())
-                    .ok()
-            });
-            if let Some(id) = first {
-                raf_id.store(id, Ordering::Relaxed);
-            }
+            let started = tick
+                .borrow()
+                .as_ref()
+                .map(|cb| win.request_animation_frame(cb.as_ref().unchecked_ref()));
+            drop(started);
         }
     });
 
-    on_cleanup(move || {
-        alive.store(false, Ordering::Relaxed);
-        if let Some(w) = web_sys::window() {
-            let _ = w.cancel_animation_frame(raf_id.load(Ordering::Relaxed));
-        }
-    });
+    on_cleanup(move || alive.store(false, Ordering::Relaxed));
 
     view! {
       <div class="throne-fly" node_ref=fly_ref data-landed="0">

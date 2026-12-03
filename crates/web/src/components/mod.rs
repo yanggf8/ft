@@ -6,6 +6,7 @@ mod palace_grid;
 mod sign_glyph;
 mod sprite_stack;
 mod throne;
+mod throne_buzz;
 mod throne_fly;
 mod throne_stacks;
 

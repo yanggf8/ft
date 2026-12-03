@@ -12,7 +12,7 @@
 use ft_schema::moon::MoonPhase;
 use leptos::prelude::*;
 
-use super::throne_fly::ThroneFly;
+use super::throne_fly::{reduced_motion, ThroneFly};
 use super::throne_stacks::{
     THRONE_BODY, THRONE_CLOUDS, THRONE_CLOUD_IMGS, THRONE_COLS, THRONE_EYES, THRONE_EYE_SHIFT,
     THRONE_EYE_Z, THRONE_GRID, THRONE_HEAD, THRONE_HEAD_ORIGIN, THRONE_HEAD_Z, THRONE_LAYERS,
@@ -23,6 +23,12 @@ use super::throne_stacks::{
 use super::{SpriteStackSheetDuo, StackPart};
 
 const BASE: &str = "/assets/mascot/throne";
+/// 蒼蠅聲開關的 localStorage 鍵：值 "off"＝靜音；沒設定＝開（第一次按下頁面後才會出聲）。
+const SOUND_KEY: &str = "mascot_fly_sound";
+
+fn storage() -> Option<web_sys::Storage> {
+    web_sys::window().and_then(|w| w.local_storage().ok().flatten())
+}
 
 fn find(table: &'static [(&'static str, &'static str)], key: &str) -> &'static str {
     // 表是產生檔的常數，鍵一定在；找不到時回空字串（圖 404 不顯示，不 panic）
@@ -76,6 +82,25 @@ pub fn Throne(
         class: "throne-tail".to_string(),
     });
     let (hz0, hz1) = THRONE_HEAD_Z;
+    // 有蒼蠅才有聲音開關（睡著、減少動態效果時都沒有蒼蠅）
+    let has_fly = !asleep && !reduced_motion();
+    let muted = RwSignal::new(
+        storage()
+            .and_then(|s| s.get_item(SOUND_KEY).ok().flatten())
+            .as_deref()
+            == Some("off"),
+    );
+    let toggle_sound = move |_| {
+        let m = !muted.get_untracked();
+        muted.set(m);
+        if let Some(s) = storage() {
+            let _ = if m {
+                s.set_item(SOUND_KEY, "off")
+            } else {
+                s.remove_item(SOUND_KEY)
+            };
+        }
+    };
     let stage_ref = NodeRef::<leptos::html::Div>::new();
     let zone_ref = NodeRef::<leptos::html::Div>::new();
     view! {
@@ -140,11 +165,22 @@ pub fn Throne(
         </div>
         </div>
         // 蒼蠅（醒著才有）：活動區比舞台大、overflow 裁切，飛進飛出不撐版面
-        {(!asleep).then(|| view! {
+        {has_fly.then(|| view! {
           <div class="throne-flyzone" node_ref=zone_ref>
-            <ThroneFly stage_ref=stage_ref zone_ref=zone_ref />
+            <ThroneFly stage_ref=stage_ref zone_ref=zone_ref muted=muted />
           </div>
         })}
       </div>
+      // 蒼蠅聲開關（真按鈕，可 Tab；舞台本身 aria-hidden）
+      {has_fly.then(|| view! {
+        <button
+          type="button"
+          class="throne-sound"
+          aria-pressed=move || if muted.get() { "false" } else { "true" }
+          on:click=toggle_sound
+        >
+          {move || if muted.get() { "蒼蠅聲：關" } else { "蒼蠅聲：開" }}
+        </button>
+      })}
     }
 }

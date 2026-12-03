@@ -327,7 +327,11 @@ spec：`docs/superpowers/specs/2026-11-22-shop-interest-design.md`。用登記�
   CSS `.throne-head` 轉頭＋點頭（越高的層往前低越多，`THRONE_HEAD_Z`）、`.stack-cell-c` 平移眼珠（`THRONE_EYE_SHIFT`）。
   產生器把眼珠（TEAL＋反光）拆成 `eyes-<hash>`（原位改 INK 眼底）、醒著的尾巴拆成 `tail-<hash>`（`SpriteStackSheetDuo`
   的 `head_extra`／`body_extra`；尾巴繞根部 `THRONE_TAIL_ORIGIN` 甩 ±10°，遮擋檢查含甩動範圍）。活動區 `.throne-flyzone`
-  比舞台寬並 overflow 裁切（不撐橫向捲軸）。睡著與減少動態效果時沒有蒼蠅、尾巴不甩。無音效。
+  比舞台寬並 overflow 裁切（不撐橫向捲軸）。睡著與減少動態效果時沒有蒼蠅、尾巴不甩。
+  嗡嗡聲 `components/throne_buzz.rs`：Web Audio 即時合成（鋸齒＋三角波→低通→聲像→音量，上限 0.035），AudioContext
+  只在第一次 pointerdown／keydown 建立（自動播放政策）；飛時音量／音高隨速度與離吉祥物距離變、停下靜音；背景頁或
+  王座下開關 `.throne-sound`（localStorage `mascot_fly_sound=off`）關掉時 suspend。卸載時不取消 rAF，由下一格收拾
+  （移除監聽、close AudioContext）。
 - **空間風水結果頁「你的房間」縮景（2026-11-22，spec `docs/superpowers/specs/2026-11-22-fengshui-diorama-design.md` §7）**：
   `SpriteStackParts{base, parts, grid, label, class}` 把多個零件的同層切片疊在同一個 `.stack-spin` 裡。
   零件＝每個可畫的選項一個（三房型 51 件，N=40、全域 TOP 明暗），`scripts/sprite-stack/fengshui_parts.py`
