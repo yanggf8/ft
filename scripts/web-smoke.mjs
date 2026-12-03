@@ -212,35 +212,38 @@ async function main() {
         const said = await p.locator('p.mascot-say').count();
         step('新月夜叫醒月亮貓有台詞', said > 0);
       }
-      // 蒼蠅（2026-12-03）：醒著才有；幾秒內飛進來，頭（--yaw）跟著轉，有眼珠與尾巴兩疊；飛行中不撐出橫向捲軸
+      // 蝙蝠（2026-12-03 蒼蠅→蝙蝠）：醒著才有；傳送門開、幾秒內飛出來，頭（--yaw）跟著轉，
+      // 有眼珠、驚訝嘴、尾巴三疊；飛行中不撐出橫向捲軸
       const fly = await p.evaluate(async () => {
-        const f = document.querySelector('.throne-fly');
+        const f = document.querySelector('.throne-bat');
         const th = document.querySelector('.throne');
         if (!f || !th) return { found: false };
         let seen = false, yaw = 0, ovf = 0;
         for (let i = 0; i < 40 && !(seen && Math.abs(yaw) > 0.5); i++) {
           await new Promise(r => setTimeout(r, 200));
-          seen ||= f.style.opacity === '1';
+          seen ||= parseFloat(f.style.opacity) > 0;
           yaw = Math.max(Math.abs(yaw), Math.abs(parseFloat(th.style.getPropertyValue('--yaw')) || 0));
           ovf = Math.max(ovf, document.documentElement.scrollWidth - document.documentElement.clientWidth);
         }
         return {
           found: true, seen, yaw, ovf,
-          eyes: document.querySelectorAll('.throne-head .stack-cell-c').length,
+          eyes: document.querySelectorAll('.throne-head .throne-eyes').length,
+          mouth: document.querySelectorAll('.throne-head .throne-mouth-o').length,
+          portal: !!document.querySelector('.throne-portal'),
           tail: document.querySelectorAll('.throne-tail .stack-cell-d').length,
         };
       });
-      step('首頁王座蒼蠅飛進來、頭跟著轉、眼珠與尾巴在、不撐捲軸',
-        fly.found && fly.seen && fly.yaw > 0.5 && fly.eyes > 0 && fly.tail > 0 && fly.ovf <= 0,
+      step('首頁王座蝙蝠從傳送門飛出、頭跟著轉、眼珠／驚訝嘴／尾巴在、不撐捲軸',
+        fly.found && fly.seen && fly.yaw > 0.5 && fly.eyes > 0 && fly.mouth > 0 && fly.portal && fly.tail > 0 && fly.ovf <= 0,
         JSON.stringify(fly));
-      // 蒼蠅聲開關：切到關（aria-pressed=false、記在 localStorage）再切回開（淨零：鍵被移除）
+      // 蝙蝠聲開關：切到關（aria-pressed=false、記在 localStorage）再切回開（淨零：鍵被移除）
       if (fly.found) {
         const btn = p.locator('.throne-sound');
         await btn.click(); await sleep(200);
-        const off = await p.evaluate(() => [document.querySelector('.throne-sound')?.getAttribute('aria-pressed'), localStorage.getItem('mascot_fly_sound')]);
+        const off = await p.evaluate(() => [document.querySelector('.throne-sound')?.getAttribute('aria-pressed'), localStorage.getItem('mascot_bat_sound')]);
         await btn.click(); await sleep(200);
-        const on = await p.evaluate(() => [document.querySelector('.throne-sound')?.getAttribute('aria-pressed'), localStorage.getItem('mascot_fly_sound')]);
-        step('首頁蒼蠅聲開關可切換並記住', off[0] === 'false' && off[1] === 'off' && on[0] === 'true' && on[1] === null, JSON.stringify({ off, on }));
+        const on = await p.evaluate(() => [document.querySelector('.throne-sound')?.getAttribute('aria-pressed'), localStorage.getItem('mascot_bat_sound')]);
+        step('首頁蝙蝠聲開關可切換並記住', off[0] === 'false' && off[1] === 'off' && on[0] === 'true' && on[1] === null, JSON.stringify({ off, on }));
       }
       await p.close();
     }

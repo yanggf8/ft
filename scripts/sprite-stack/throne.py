@@ -173,6 +173,25 @@ def split_eyes(head):
   return eyes
 
 
+def surprise_mouth(head):
+  """驚訝的 O 形嘴（2026-12-04 站長：蝙蝠飛不見時吉祥物張口故作驚訝）：畫在頭的正面表面、蓋住平常的 ω 嘴，
+  深色眼眶色外圈＋深粉內口。另成一疊，平常隱藏、驚訝時顯示。座標＝mascot.py 的嘴位（HZ−10）平移到王座。"""
+  cx, cz = C, 38.5 + OZ - 10.0
+  rx, rz = 3.0, 3.4 / LIFT
+  fronts = {}
+  for (x, y, z) in head:
+    if (x, z) not in fronts or y > fronts[(x, z)]:
+      fronts[(x, z)] = y
+  out = {}
+  for (x, z), y in fronts.items():
+    d = math.hypot((x - cx) / rx, (z - cz) / rz)
+    if d <= 1:
+      col = mg.INK if d > 0.55 else (176, 84, 126)
+      for dy in (0, 1):
+        out[(x, y - dy, z)] = col
+  return out
+
+
 def rotate_part(part, deg, pivot=HEAD_PIVOT):
   """把體素繞 pivot（預設頭的轉軸）轉 deg 度（只用於碰撞檢查與預覽）。"""
   t = math.radians(deg)
@@ -405,20 +424,21 @@ def build_all():
     bodies[pose] = body
     variants["sleep" if pose == "sleep" else "crescent"] = head
   eyes = split_eyes(variants["crescent"])
+  mouth = surprise_mouth(variants["crescent"])
   top = max(z for part in [th, *bodies.values(), *variants.values()] for (_, _, z) in part)
   fronts = [th, *bodies.values()]
-  for h in [*variants.values(), eyes]:
+  for h in [*variants.values(), eyes, mouth]:
     fronts += [rotate_part(h, a) for a in range(-HEAD_TURN, HEAD_TURN + 1, 4)]
   fronts += [rotate_part(wag_tail, a, TAIL_PIVOT) for a in range(-TAIL_WAG, TAIL_WAG + 1, 2)]
   moon_rect = overlay_rect(MOON_AT[0], MOON_AT[1], MOON_AT[2], MOON_AT[3])
   check_clear([("moon", moon_rect)], fronts)
   mh, mb = stage_box([th, *bodies.values(), *variants.values(), *[rotate_part(wag_tail, a, TAIL_PIVOT) for a in (-TAIL_WAG, TAIL_WAG)]])
-  return th, bodies, variants, eyes, wag_tail, top, fronts, moon_rect, mh, mb
+  return th, bodies, variants, eyes, mouth, wag_tail, top, fronts, moon_rect, mh, mb
 
 
 def main():
   os.makedirs(ROOT, exist_ok=True)
-  th, bodies, variants, eyes, tail, top, fronts, moon_rect, mh, mb = build_all()
+  th, bodies, variants, eyes, mouth, tail, top, fronts, moon_rect, mh, mb = build_all()
   layers = top + 1
   for f in os.listdir(ROOT):
     if f.endswith(".webp"):
@@ -437,6 +457,8 @@ def main():
   tail_origin = (pct((TAIL_PIVOT[0] + 0.5) / N), pct((TAIL_PIVOT[1] + 0.5) / N))
   eyes_h = save_sheet("eyes", layers_of(eyes, top, full))
   eye_z = (min(z for _, _, z in eyes), max(z for _, _, z in eyes))
+  mouth_h = save_sheet("mouth-o", layers_of(mouth, top, {**full, **mouth}))
+  mouth_z = (min(z for _, _, z in mouth), max(z for _, _, z in mouth))
   head_z = (min(z for _, _, z in variants["crescent"]), max(z for _, _, z in variants["crescent"]))
   for ph in PHASE_KEYS:
     moon_rows.append((ph, save_img(f"moon-{ph}", draw_moon(ph))))
@@ -486,6 +508,9 @@ pub const THRONE_HEAD_ORIGIN: (f32, f32) = ({origin[0]}, {origin[1]});
 /// 眼珠圖集（只給醒著的月牙頭；與頭同層數、同轉軸）：hash；有眼珠的層 (最低, 最高)。
 pub const THRONE_EYES: &str = "{eyes_h}";
 pub const THRONE_EYE_Z: (usize, usize) = {eye_z};
+/// 驚訝的 O 形嘴（蓋在 ω 嘴上，平常隱藏，`.throne[data-surprised]` 時顯示）：hash；有嘴的層 (最低, 最高)。
+pub const THRONE_MOUTH_O: &str = "{mouth_h}";
+pub const THRONE_MOUTH_Z: (usize, usize) = {mouth_z};
 /// 眼珠在眼眶裡左右移動的上限（層框寬 %）。
 pub const THRONE_EYE_SHIFT: f32 = {pct(EYE_SHIFT / N)};
 /// 尾巴圖集（醒著才有，睡覺的尾巴畫在身體裡）：hash；有尾巴的層 (最低, 最高)；轉軸（層框內 x%, y%）＝尾巴根部。
@@ -494,7 +519,7 @@ pub const THRONE_TAIL_Z: (usize, usize) = {tail_z};
 pub const THRONE_TAIL_ORIGIN: (f32, f32) = {tail_origin};
 /// 頭的層範圍 (最低, 最高)：點頭時越高的層往前低越多（像低頭）。
 pub const THRONE_HEAD_Z: (usize, usize) = {head_z};
-/// 轉頭角度上限（±度）：產生器的碰撞檢查照這範圍算，轉頭跟蒼蠅時夾在這裡。
+/// 轉頭角度上限（±度）：產生器的碰撞檢查照這範圍算，轉頭跟蝙蝠時夾在這裡。
 pub const THRONE_HEAD_TURN: f32 = {float(HEAD_TURN)};
 
 /// 身體圖集：(姿勢, hash)。
@@ -546,7 +571,7 @@ pub const THRONE_WHEEL: (f32, f32) = {WHEEL};
 def preview(out_dir):
   """舞台座標的合成預覽（與 CSS 同一套幾何，天空在 0°）：月亮＋星星（套遮罩），頭轉 -HEAD_TURN／0／+HEAD_TURN。"""
   os.makedirs(out_dir, exist_ok=True)
-  th, bodies, variants, eyes, tail, top, fronts, moon_rect, mh, mb = build_all()
+  th, bodies, variants, eyes, _mouth, tail, top, fronts, moon_rect, mh, mb = build_all()
   variants = {**variants, "crescent": {**variants["crescent"], **eyes}}
   bodies = {**bodies, "wave": {**bodies["wave"], **tail}}
   W = 384

@@ -18,6 +18,9 @@ pub const THRONE_HEAD_ORIGIN: (f32, f32) = (50.0, 43.75);
 /// 眼珠圖集（只給醒著的月牙頭；與頭同層數、同轉軸）：hash；有眼珠的層 (最低, 最高)。
 pub const THRONE_EYES: &str = "2e63d7f3eada";
 pub const THRONE_EYE_Z: (usize, usize) = (40, 47);
+/// 驚訝的 O 形嘴（蓋在 ω 嘴上，平常隱藏，`.throne[data-surprised]` 時顯示）：hash；有嘴的層 (最低, 最高)。
+pub const THRONE_MOUTH_O: &str = "a9eac18bc455";
+pub const THRONE_MOUTH_Z: (usize, usize) = (35, 42);
 /// 眼珠在眼眶裡左右移動的上限（層框寬 %）。
 pub const THRONE_EYE_SHIFT: f32 = 1.406;
 /// 尾巴圖集（醒著才有，睡覺的尾巴畫在身體裡）：hash；有尾巴的層 (最低, 最高)；轉軸（層框內 x%, y%）＝尾巴根部。
@@ -26,7 +29,7 @@ pub const THRONE_TAIL_Z: (usize, usize) = (16, 38);
 pub const THRONE_TAIL_ORIGIN: (f32, f32) = (40.625, 40.625);
 /// 頭的層範圍 (最低, 最高)：點頭時越高的層往前低越多（像低頭）。
 pub const THRONE_HEAD_Z: (usize, usize) = (34, 60);
-/// 轉頭角度上限（±度）：產生器的碰撞檢查照這範圍算，轉頭跟蒼蠅時夾在這裡。
+/// 轉頭角度上限（±度）：產生器的碰撞檢查照這範圍算，轉頭跟蝙蝠時夾在這裡。
 pub const THRONE_HEAD_TURN: f32 = 16.0;
 
 /// 身體圖集：(姿勢, hash)。

@@ -321,21 +321,25 @@ spec：`docs/superpowers/specs/2026-11-22-shop-interest-design.md`。用登記�
   24 秒內轉 180° 再轉 180°——月亮轉下去、太陽轉上來（一升一降），轉下去就沉到貓身後、出椅背就被遮掉。`orbit-mask` 由產生器畫（椅背正面減去前方
   體素＋轉頭範圍）。站姿尾巴往後伸會埋進椅背，坐姿由 `m.tail` 拿掉後改從左側繞出、翹在扶手外。滿月夜不再整隻旋轉，
   只灑星點。減少動態效果：不轉頭、只顯示月亮、星星不公轉不自轉。切片由程式化體素模型產生（AI 產圖無法產出互相對齊的切片）。切片是點陣圖內容，不受 `:root` token 規則管。
-  **蒼蠅（2026-12-03 站長：吉祥物更生動）**：`components/throne_fly.rs` 一個 rAF 迴圈——蒼蠅從遠方小點飛近、經 1–3 個隨機航點
-  飛向 `PERCHES`（王座石框／扶手／底座的停點，舞台 %）之一，越近越慢漸漸停下；停好後點頭兩下，4.5–7.5 秒後飛走、7–15 秒後
-  換路線再來。立體感＝真透視（站長：要從小點開始變大）：世界座標 (X, Y, D)，王座平面 D＝1，螢幕＝消失點 `VANISH`
-  ＋(世界−V)／D、大小＝1／D；蒼蠅從 D≈11 的小點（消失點附近）飛近、六成航線先衝到鏡頭前（D 0.45–0.65）再降落，
-  飛走時一半飛回遠方縮成小點；遠處走得快（螢幕速度相近）、D<0.75 失焦、懸停浮動；地面影子用同一投影投到
-  `GROUND_AT_THRONE`（飛高淡而散、最後一段收攏到腳下）；頭飛近才注意（D<5）；音量 ∝ 1／D。
-  頭（只水平，夾在 `THRONE_HEAD_TURN` ±16°）與眼珠跟著蒼蠅：每格寫 `.throne` 的 `--yaw`／`--look`／`--nod`，
-  CSS `.throne-head` 轉頭＋點頭（越高的層往前低越多，`THRONE_HEAD_Z`）、`.stack-cell-c` 平移眼珠（`THRONE_EYE_SHIFT`）。
-  產生器把眼珠（TEAL＋反光）拆成 `eyes-<hash>`（原位改 INK 眼底）、醒著的尾巴拆成 `tail-<hash>`（`SpriteStackSheetDuo`
-  的 `head_extra`／`body_extra`；尾巴繞根部 `THRONE_TAIL_ORIGIN` 甩 ±10°，遮擋檢查含甩動範圍）。活動區 `.throne-flyzone`
-  比舞台寬並 overflow 裁切（不撐橫向捲軸）。睡著與減少動態效果時沒有蒼蠅、尾巴不甩。
-  嗡嗡聲 `components/throne_buzz.rs`：Web Audio 即時合成（鋸齒＋三角波→低通→聲像→音量，上限 0.035），AudioContext
-  只在第一次 pointerdown／keydown 建立（自動播放政策）；飛時音量／音高隨速度與離吉祥物距離變、停下靜音；背景頁或
-  王座下開關 `.throne-sound`（localStorage `mascot_fly_sound=off`）關掉時 suspend。卸載時不取消 rAF，由下一格收拾
-  （移除監聽、close AudioContext）。
+  **蝙蝠（2026-12-03 站長：吉祥物更生動；先做蒼蠅，12-04 換成蝙蝠）**：`components/throne_bat.rs` 一個 rAF 迴圈。
+  王座左右兩側天空先開傳送門黑洞 `.throne-portal`（正上方是夜晚台詞泡泡，不擋），蝙蝠從洞心以遠方小點飛出，
+  經 1–3 個隨機航點（六成先衝到鏡頭前 D 0.45–0.65），越近越慢地停到 `PERCHES` 之一：椅背頂框內緣下倒掛
+  （翻身 180°），扶手／側框／底座收翅坐著；轉角、收翅都平滑過渡（不閃）。停好點頭兩下，4.5–7.5 秒後飛走——
+  一半飛回遠方（遠點先開傳送門、縮成小點鑽進去），一半從邊上飛出；飛不見時吉祥物盯著消失處張 O 形嘴
+  （`data-surprised`，1.4 秒、頭往後一縮），7–15 秒後再開門。
+  真透視（站長：要從小點開始變大，不然像在地上爬）：世界 (X, Y, D)，王座平面 D＝1，螢幕＝消失點 `VANISH`
+  ＋(世界−V)／D、大小＝1／D；遠處走得快（螢幕速度相近）、D<0.75 失焦、懸停浮動、往哪飛往哪傾斜；地面影子
+  用同一投影投到 `GROUND_AT_THRONE`（飛高淡而散、最後一段收攏到腳下）；頭飛近才注意（D<5）。
+  頭（只水平，夾在 `THRONE_HEAD_TURN` ±16°）與眼珠跟著蝙蝠：每格寫 `.throne` 的 `--yaw`／`--look`／`--nod`，
+  CSS `.throne-head` 轉頭＋點頭（越高的層往前低越多，`THRONE_HEAD_Z`）、`.throne-eyes` 平移眼珠（`THRONE_EYE_SHIFT`）。
+  產生器把眼珠（TEAL＋反光）拆成 `eyes-<hash>`（原位改 INK 眼底）、驚訝嘴 `mouth-o-<hash>`、醒著的尾巴
+  `tail-<hash>`（`SpriteStackSheetDuo` 的 `head_extras`（`--sheet-x<n>`）／`body_extra`；尾巴繞根部
+  `THRONE_TAIL_ORIGIN` 甩 ±10°，遮擋檢查含甩動範圍）。活動區 `.throne-batzone` 比舞台寬並 overflow 裁切
+  （不撐橫向捲軸）。睡著與減少動態效果時沒有蝙蝠、尾巴不甩。
+  聲音 `components/throne_flutter.rs`：Web Audio 即時合成——振翅＝白噪音→帶通 700Hz→拍翅包絡（LFO `FLAP_HZ`＝
+  CSS 拍翅週期 120ms）→聲像→音量（上限 0.09，∝ 速度與 1／D），剛停好吱吱兩聲（2.8→4.4kHz）；AudioContext 只在
+  第一次 pointerdown／keydown 建立（自動播放政策）；背景頁或王座下開關 `.throne-sound`（localStorage
+  `mascot_bat_sound=off`）關掉時 suspend。卸載時不取消 rAF，由下一格收拾（移除監聽、close AudioContext）。
 - **空間風水結果頁「你的房間」縮景（2026-11-22，spec `docs/superpowers/specs/2026-11-22-fengshui-diorama-design.md` §7）**：
   `SpriteStackParts{base, parts, grid, label, class}` 把多個零件的同層切片疊在同一個 `.stack-spin` 裡。
   零件＝每個可畫的選項一個（三房型 51 件，N=40、全域 TOP 明暗），`scripts/sprite-stack/fengshui_parts.py`

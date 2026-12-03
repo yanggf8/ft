@@ -7,24 +7,25 @@
 //! 用 `SpriteStackSheetDuo` 逐層交錯疊，只有頭轉；花窗上的月亮（當晚月相）／太陽是 2D 像素疊加，位置在
 //! `throne_stacks.rs`（產生器已檢查不會蓋到前方體素）。星星層套產生器算好的遮罩（椅背正面減去前方體素），
 //! 繞著頭部中心公轉：繞到貓背後被擋、離開椅背就看不到。動畫與減少動態效果在 style.css `.throne*`。純裝飾。
-//! 2026-12-03：頭不再固定左右擺，改由 `throne_fly.rs` 的蒼蠅帶動——頭與眼珠跟著蒼蠅、停好後點頭。
+//! 2026-12-03：頭不再固定左右擺，改由 `throne_bat.rs` 的蝙蝠帶動——頭與眼珠跟著蝙蝠、停好後點頭。
 
 use ft_schema::moon::MoonPhase;
 use leptos::prelude::*;
 
-use super::throne_fly::{reduced_motion, ThroneFly};
+use super::throne_bat::{reduced_motion, ThroneBat};
 use super::throne_stacks::{
     THRONE_BODY, THRONE_CLOUDS, THRONE_CLOUD_IMGS, THRONE_COLS, THRONE_EYES, THRONE_EYE_SHIFT,
     THRONE_EYE_Z, THRONE_GRID, THRONE_HEAD, THRONE_HEAD_ORIGIN, THRONE_HEAD_Z, THRONE_LAYERS,
-    THRONE_MOONS, THRONE_ORBIT_MASK, THRONE_SKY_RECT, THRONE_STAGE_B, THRONE_STAGE_H, THRONE_STAR,
-    THRONE_STARS, THRONE_STAR_W, THRONE_SUN_BOX, THRONE_SUN_CORE, THRONE_SUN_DASH, THRONE_SUN_RAYS,
-    THRONE_TAIL, THRONE_TAIL_ORIGIN, THRONE_TAIL_Z, THRONE_WHEEL,
+    THRONE_MOONS, THRONE_MOUTH_O, THRONE_MOUTH_Z, THRONE_ORBIT_MASK, THRONE_SKY_RECT,
+    THRONE_STAGE_B, THRONE_STAGE_H, THRONE_STAR, THRONE_STARS, THRONE_STAR_W, THRONE_SUN_BOX,
+    THRONE_SUN_CORE, THRONE_SUN_DASH, THRONE_SUN_RAYS, THRONE_TAIL, THRONE_TAIL_ORIGIN,
+    THRONE_TAIL_Z, THRONE_WHEEL,
 };
-use super::{SpriteStackSheetDuo, StackPart};
+use super::{HeadPart, SpriteStackSheetDuo, StackPart};
 
 const BASE: &str = "/assets/mascot/throne";
-/// 蒼蠅聲開關的 localStorage 鍵：值 "off"＝靜音；沒設定＝開（第一次按下頁面後才會出聲）。
-const SOUND_KEY: &str = "mascot_fly_sound";
+/// 蝙蝠聲開關的 localStorage 鍵：值 "off"＝靜音；沒設定＝開（第一次按下頁面後才會出聲）。
+const SOUND_KEY: &str = "mascot_bat_sound";
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window().and_then(|w| w.local_storage().ok().flatten())
@@ -66,14 +67,24 @@ pub fn Throne(
     let sun_style = format!("left:{sl}%;bottom:{sb}%;width:{sw}%");
     let body_src = format!("{BASE}/body-{pose}-{}.webp", find(&THRONE_BODY, pose));
     let head_src = format!("{BASE}/head-{head}-{}.webp", find(&THRONE_HEAD, head));
-    // 醒著才有眼珠（獨立一疊，跟著蒼蠅在眼眶裡左右移；throne_fly.rs）
-    let eyes = (!asleep).then(|| {
-        (
-            format!("{BASE}/eyes-{THRONE_EYES}.webp"),
-            THRONE_EYE_Z.0,
-            THRONE_EYE_Z.1,
-        )
-    });
+    // 醒著才有眼珠（獨立一疊，跟著蝙蝠在眼眶裡左右移；throne_bat.rs）
+    // 醒著：眼珠（跟著蝙蝠在眼眶裡左右移）＋驚訝的 O 形嘴（平常隱藏，蝙蝠飛不見時張口，style.css .throne-mouth-o）
+    let head_extras = if asleep {
+        Vec::new()
+    } else {
+        vec![
+            HeadPart {
+                src: format!("{BASE}/eyes-{THRONE_EYES}.webp"),
+                z: THRONE_EYE_Z,
+                class: "throne-eyes".to_string(),
+            },
+            HeadPart {
+                src: format!("{BASE}/mouth-o-{THRONE_MOUTH_O}.webp"),
+                z: THRONE_MOUTH_Z,
+                class: "throne-mouth-o".to_string(),
+            },
+        ]
+    };
     // 醒著尾巴是獨立一疊、繞根部左右甩（style.css .throne-tail）；睡覺的尾巴畫在身體圖集裡
     let tail = (!asleep).then(|| StackPart {
         src: format!("{BASE}/tail-{THRONE_TAIL}.webp"),
@@ -82,8 +93,8 @@ pub fn Throne(
         class: "throne-tail".to_string(),
     });
     let (hz0, hz1) = THRONE_HEAD_Z;
-    // 有蒼蠅才有聲音開關（睡著、減少動態效果時都沒有蒼蠅）
-    let has_fly = !asleep && !reduced_motion();
+    // 有蝙蝠才有聲音開關（睡著、減少動態效果時都沒有蝙蝠）
+    let has_bat = !asleep && !reduced_motion();
     let muted = RwSignal::new(
         storage()
             .and_then(|s| s.get_item(SOUND_KEY).ok().flatten())
@@ -123,7 +134,7 @@ pub fn Throne(
           grid=THRONE_GRID
           head_class="throne-head"
           head_origin=THRONE_HEAD_ORIGIN
-          head_extra=eyes
+          head_extras=head_extras
           body_extra=tail
           class="throne-stack"
         />
@@ -164,22 +175,22 @@ pub fn Throne(
             .collect_view()}
         </div>
         </div>
-        // 蒼蠅（醒著才有）：活動區比舞台大、overflow 裁切，飛進飛出不撐版面
-        {has_fly.then(|| view! {
-          <div class="throne-flyzone" node_ref=zone_ref>
-            <ThroneFly stage_ref=stage_ref zone_ref=zone_ref muted=muted />
+        // 蝙蝠（醒著才有）：活動區比舞台大、overflow 裁切，飛進飛出不撐版面
+        {has_bat.then(|| view! {
+          <div class="throne-batzone" node_ref=zone_ref>
+            <ThroneBat stage_ref=stage_ref zone_ref=zone_ref muted=muted />
           </div>
         })}
       </div>
-      // 蒼蠅聲開關（真按鈕，可 Tab；舞台本身 aria-hidden）
-      {has_fly.then(|| view! {
+      // 蝙蝠聲開關（真按鈕，可 Tab；舞台本身 aria-hidden）
+      {has_bat.then(|| view! {
         <button
           type="button"
           class="throne-sound"
           aria-pressed=move || if muted.get() { "false" } else { "true" }
           on:click=toggle_sound
         >
-          {move || if muted.get() { "蒼蠅聲：關" } else { "蒼蠅聲：開" }}
+          {move || if muted.get() { "蝙蝠聲：關" } else { "蝙蝠聲：開" }}
         </button>
       })}
     }

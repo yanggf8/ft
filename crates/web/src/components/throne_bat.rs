@@ -1,13 +1,13 @@
-//! 首頁月亮王座的蒼蠅（2026-12-03 站長：吉祥物要更生動）。
+//! 首頁月亮王座的蝙蝠（2026-12-03 站長：吉祥物要更生動）。
 //!
-//! 一隻蒼蠅從遠方的小點（透視：大小＝1／距離）沿隨機路線飛近，越接近落點越慢，漸漸停在王座上的某處；吉祥物的頭（只轉水平）
-//! 與眼珠（在眼眶裡左右移）一路跟著蒼蠅，蒼蠅停好之後點頭示意。停一會兒就飛走，過一陣子再換路線飛進來。
+//! 一隻蝙蝠從遠方的小點（透視：大小＝1／距離）沿隨機路線飛近，越接近落點越慢，漸漸停在王座上的某處；吉祥物的頭（只轉水平）
+//! 與眼珠（在眼眶裡左右移）一路跟著蝙蝠，蝙蝠停好之後點頭示意。停一會兒就飛走，過一陣子再換路線飛進來。
 //!
 //! 一個 requestAnimationFrame 迴圈：每格先讀尺寸（上一格已繪製完，不會強制重排）、再寫——
-//! 蒼蠅用 `transform`，吉祥物用 `.throne` 上的 CSS 變數 `--yaw`（度）／`--look`（-1..1）／`--nod`（層框 %），
-//! 由 style.css `.throne-head`／`.stack-cell-c` 套用。座標以舞台寬為單位、原點在舞台左上，視窗縮放不會跑位。
+//! 蝙蝠用 `transform`，吉祥物用 `.throne` 上的 CSS 變數 `--yaw`（度）／`--look`（-1..1）／`--nod`（層框 %），
+//! 由 style.css `.throne-head`／`.throne-eyes` 套用；蝙蝠飛不見時設 `data-surprised`（O 形嘴，`.throne-mouth-o`）。座標以舞台寬為單位、原點在舞台左上，視窗縮放不會跑位。
 //! 減少動態效果或睡著時不啟動（頭停在正前方）。純裝飾。
-//! 聲音（`throne_buzz.rs`）：使用者第一次按下頁面後才有，飛的時候小聲嗡嗡、停下就安靜；`muted` 由王座下的開關控制。
+//! 聲音（`throne_flutter.rs`）：使用者第一次按下頁面後才有，飛的時候小聲嗡嗡、停下就安靜；`muted` 由王座下的開關控制。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,26 +18,27 @@ use leptos::prelude::*;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 
-use super::throne_buzz::Buzz;
+use super::throne_flutter::Flutter;
 use super::throne_stacks::{THRONE_HEAD_ORIGIN, THRONE_HEAD_TURN, THRONE_STAGE_H};
 
-/// 蒼蠅可以停的地方：(舞台寬 x%, 舞台高 y%（由上往下）, 距離 D)。椅背頂框、椅背兩側框（最遠）、扶手頂、
-/// 底座邊（最近）——都是王座的石面或底座，不停在貓身上。對照 `scripts/sprite-stack/throne.py` 的王座外形；改造型要重看。
-const PERCHES: [(f64, f64, f64); 9] = [
-    (50.0, 3.0, 1.08),
-    (34.0, 5.5, 1.08),
-    (66.0, 5.5, 1.08),
-    (13.5, 30.0, 1.05),
-    (87.0, 33.0, 1.05),
-    (21.5, 53.0, 0.95),
-    (79.0, 54.0, 0.95),
-    (12.0, 80.0, 0.86),
-    (88.0, 80.0, 0.86),
+/// 蝙蝠可以停的地方：(舞台寬 x%, 舞台高 y%（由上往下，＝蝙蝠中心）, 距離 D, 倒掛)。
+/// 倒掛＝吊在椅背頂框內緣下（最遠）；其餘收翅坐著：椅背兩側框、扶手頂、底座邊（最近）——不停在貓身上。
+/// 對照 `scripts/sprite-stack/throne.py` 的王座外形；改造型要重看。
+const PERCHES: [(f64, f64, f64, bool); 9] = [
+    (50.0, 7.0, 1.08, true),
+    (37.0, 7.5, 1.08, true),
+    (63.0, 7.5, 1.08, true),
+    (13.5, 28.0, 1.05, false),
+    (87.0, 31.0, 1.05, false),
+    (21.5, 51.0, 0.95, false),
+    (79.0, 52.0, 0.95, false),
+    (12.0, 78.0, 0.86, false),
+    (88.0, 78.0, 0.86, false),
 ];
 
 /// 透視（2026-12-03 站長：要從小點開始變大，不然像在地上爬）：世界座標 (X, Y, D)，D＝離鏡頭的距離，
 /// 王座那個平面 D＝1（舞台座標＝世界座標）。投影：螢幕＝消失點 V＋(世界−V)／D，大小＝1／D。
-/// 消失點在王座頂上方，遠處的蒼蠅是那附近的一個小點。
+/// 消失點在王座頂上方，遠處的蝙蝠是那附近的一個小點。
 const VANISH: (f64, f64) = (0.5, -0.06);
 /// 飛進來的起點距離（約 2px 的小點）、飛遠消失的距離、最近（貼鏡頭）。
 const D_FAR: f64 = 11.0;
@@ -85,8 +86,10 @@ fn ground_world() -> f64 {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
-    /// 不在畫面上，等到這個時間（秒）再飛進來
+    /// 不在畫面上，等到這個時間（秒）再開傳送門
     Away(f64),
+    /// 傳送門正在打開，到這個時間蝙蝠從洞裡飛出來
+    Opening(f64),
     /// 飛向航點；最後一個航點是落點
     Flying,
     /// 停著：從這個時間（秒）開始、到這個時間飛走
@@ -95,8 +98,48 @@ enum Phase {
     Leaving,
 }
 
-struct Fly {
+/// 傳送門（黑洞，2026-12-04 站長：蝙蝠要從洞裡飛出來）：螢幕位置、開始打開的時間、開始關上的時間。
+/// 蝙蝠從洞心以遠方小點（D_FAR）飛出；飛回遠方離開時也在同一套透視的遠點開洞讓它飛進去。
+#[derive(Clone, Copy)]
+struct Portal {
+    x: f64,
+    y: f64,
+    open_at: f64,
+    close_at: Option<f64>,
+}
+
+const PORTAL_OPEN: f64 = 0.65;
+const PORTAL_CLOSE: f64 = 0.5;
+
+impl Portal {
+    /// 大小 0..1（打開時稍微彈一下）；關完回 None。
+    fn size(&self, t: f64) -> Option<f64> {
+        let k = ((t - self.open_at) / PORTAL_OPEN).clamp(0.0, 1.0);
+        // easeOutBack：開到 1.08 再回 1
+        let c = 1.7;
+        let open = 1.0 + (c + 1.0) * (k - 1.0).powi(3) + c * (k - 1.0).powi(2);
+        let open = if k <= 0.0 { 0.0 } else { open };
+        match self.close_at {
+            Some(c0) => {
+                let q = 1.0 - ((t - c0) / PORTAL_CLOSE).clamp(0.0, 1.0);
+                (q > 0.0).then_some(open * q * q)
+            }
+            None => Some(open),
+        }
+    }
+}
+
+/// 蝙蝠飛不見後吉祥物張口驚訝多久（秒）、頭往後一縮的幅度（層框 %，負＝往後）。
+const SURPRISE_LEN: f64 = 1.4;
+const SURPRISE_JERK: f64 = -4.0;
+
+struct Bat {
     phase: Phase,
+    /// 蝙蝠飛不見的時間與最後的螢幕位置（吉祥物盯著那裡張口驚訝）
+    surprise: Option<(f64, (f64, f64))>,
+    portal: Option<Portal>,
+    /// 顯示用的轉角（度）：飛行傾斜、坐正、倒掛翻身之間平滑過渡（不會一格跳過去閃一下）
+    pose_angle: f64,
     /// 世界位置 (X, Y, D) 與速度
     w: (f64, f64, f64),
     v: (f64, f64, f64),
@@ -106,8 +149,8 @@ struct Fly {
     perch: (f64, f64, f64),
     /// 上一格的螢幕位置（算朝向）
     last_screen: (f64, f64),
-    /// 停著時的朝向（度）
-    rest_angle: f64,
+    /// 這次的落點是倒掛
+    hang: bool,
     angle: f64,
     yaw: f64,
     look: f64,
@@ -152,16 +195,19 @@ impl Zone {
     }
 }
 
-impl Fly {
+impl Bat {
     fn new(now: f64) -> Self {
-        Fly {
+        Bat {
             phase: Phase::Away(now + rnd_in(1.2, 3.0)),
+            portal: None,
+            surprise: None,
+            pose_angle: 0.0,
             w: (VANISH.0, VANISH.1, D_FAR),
             v: (0.0, 0.0, 0.0),
             waypoints: Vec::new(),
             perch: (0.5, 0.0, 1.0),
             last_screen: (VANISH.0, VANISH.1),
-            rest_angle: 0.0,
+            hang: false,
             angle: 0.0,
             yaw: 0.0,
             look: 0.0,
@@ -170,15 +216,22 @@ impl Fly {
     }
 
     /// 從遠方的小點飛進來：起點在消失點附近（隨機偏一點）、距離 D_FAR。
-    fn start_flight(&mut self, zone: Zone) {
-        self.w = unproject(
-            VANISH.0 + rnd_in(-0.55, 0.55),
-            VANISH.1 + rnd_in(-0.05, 0.12),
-            D_FAR,
-        );
+    /// 傳送門位置：王座椅背頂左右兩側的天空（正上方是夜晚台詞泡泡，不擋），夾在活動區內。
+    fn portal_point(zone: Zone) -> (f64, f64) {
+        let side = if rnd() < 0.5 { -1.0 } else { 1.0 };
+        (
+            (0.5 + side * rnd_in(0.42, 0.62)).clamp(zone.l + 0.14, zone.r - 0.14),
+            rnd_in(0.04, 0.2).max(zone.t + 0.09),
+        )
+    }
+
+    /// 從傳送門的洞心飛出：起點＝洞的位置、距離 D_FAR（小點）。
+    fn start_flight(&mut self, zone: Zone, (sx, sy): (f64, f64)) {
+        self.w = unproject(sx, sy, D_FAR);
         self.v = (0.0, 0.0, -MAX_SPEED * D_FAR * 0.5);
         self.last_screen = self.screen();
-        let (px, py, pd) = PERCHES[(rnd() * PERCHES.len() as f64) as usize % PERCHES.len()];
+        let (px, py, pd, hang) = PERCHES[(rnd() * PERCHES.len() as f64) as usize % PERCHES.len()];
+        self.hang = hang;
         let perch = unproject(
             px / 100.0 + rnd_in(-0.015, 0.015),
             py / 100.0 * THRONE_STAGE_H as f64,
@@ -198,18 +251,21 @@ impl Fly {
             self.waypoints[i] = unproject(sx, sy, rnd_in(0.45, 0.65));
         }
         self.waypoints.push(perch);
-        self.rest_angle = rnd_in(-50.0, 50.0);
         self.phase = Phase::Flying;
     }
 
     /// 飛走：一半飛回遠方縮成小點，一半從邊上飛出去。
-    fn start_leaving(&mut self, zone: Zone) {
+    fn start_leaving(&mut self, t: f64, zone: Zone) {
         let last = if rnd() < 0.5 {
-            unproject(
-                VANISH.0 + rnd_in(-0.5, 0.5),
-                VANISH.1 + rnd_in(-0.05, 0.1),
-                D_FAR + 2.0,
-            )
+            // 飛回遠方：先在遠點開好傳送門（飛到那裡約 3 秒，提早 1 秒開），蝙蝠縮成小點鑽進洞裡
+            let (px, py) = Self::portal_point(zone);
+            self.portal = Some(Portal {
+                x: px,
+                y: py,
+                open_at: t + 1.0,
+                close_at: None,
+            });
+            unproject(px, py, D_FAR + 2.0)
         } else {
             zone.exit_point()
         };
@@ -227,13 +283,27 @@ impl Fly {
         match self.phase {
             Phase::Away(until) => {
                 if t >= until {
-                    self.start_flight(zone);
+                    let (px, py) = Self::portal_point(zone);
+                    self.portal = Some(Portal {
+                        x: px,
+                        y: py,
+                        open_at: t,
+                        close_at: None,
+                    });
+                    self.phase = Phase::Opening(t + PORTAL_OPEN);
+                }
+                0.0
+            }
+            Phase::Opening(until) => {
+                if t >= until {
+                    let at = self.portal.map_or((VANISH.0, VANISH.1), |p| (p.x, p.y));
+                    self.start_flight(zone, at);
                 }
                 0.0
             }
             Phase::Landed(since, until) => {
                 if t >= until {
-                    self.start_leaving(zone);
+                    self.start_leaving(t, zone);
                 }
                 let k = (t - since - NOD_DELAY) / NOD_LEN;
                 if (0.0..1.0).contains(&k) {
@@ -245,13 +315,13 @@ impl Fly {
                 }
             }
             Phase::Flying | Phase::Leaving => {
-                self.fly(t, dt, zone);
+                self.fly_step(t, dt, zone);
                 0.0
             }
         }
     }
 
-    fn fly(&mut self, t: f64, dt: f64, zone: Zone) {
+    fn fly_step(&mut self, t: f64, dt: f64, zone: Zone) {
         let landing = self.phase == Phase::Flying && self.waypoints.len() == 1;
         let Some(&wp) = self.waypoints.first() else {
             return;
@@ -286,9 +356,12 @@ impl Fly {
         self.w.2 = (self.w.2 + self.v.2 * dt).clamp(D_NEAR, D_FAR + 3.0);
         let s = self.screen();
         let (sdx, sdy) = (s.0 - self.last_screen.0, s.1 - self.last_screen.1);
-        if sdx.hypot(sdy) > 0.0015 {
-            self.angle = sdy.atan2(sdx).to_degrees() + 90.0;
+        // 正面看的蝙蝠不轉向，往哪邊飛就往哪邊傾斜（壓翅轉彎）
+        if dt > 0.0 {
+            let bank = (sdx / dt * 28.0).clamp(-28.0, 28.0);
+            self.angle += (bank - self.angle) * (1.0 - (-dt * 7.0).exp());
         }
+        let _ = sdy;
         self.last_screen = s;
         let arrive = if landing { 0.006 } else { 0.12 * reach };
         if landing {
@@ -303,6 +376,15 @@ impl Fly {
         }
         if self.phase == Phase::Leaving && (self.w.2 > D_GONE + 1.5 || zone.outside(s)) {
             self.phase = Phase::Away(t + rnd_in(7.0, 15.0));
+            self.surprise = Some((t, s));
+        }
+        // 傳送門：飛出來、離洞夠遠就關上；鑽回洞裡（Away）之後也關上
+        if let Some(p) = self.portal.as_mut() {
+            let gone = matches!(self.phase, Phase::Away(_));
+            let out = self.phase == Phase::Flying && self.w.2 < 4.0;
+            if p.close_at.is_none() && (gone || out) {
+                p.close_at = Some(t);
+            }
         }
     }
 
@@ -342,7 +424,19 @@ impl Fly {
     }
 
     fn visible(&self) -> bool {
-        !matches!(self.phase, Phase::Away(_))
+        !matches!(self.phase, Phase::Away(_) | Phase::Opening(_))
+    }
+
+    /// 傳送門此刻的 (x, y, 大小)；關完就清掉。
+    fn portal_now(&mut self, t: f64) -> Option<(f64, f64, f64)> {
+        let p = self.portal?;
+        match p.size(t) {
+            Some(sz) => Some((p.x, p.y, sz)),
+            None => {
+                self.portal = None;
+                None
+            }
+        }
     }
 }
 
@@ -356,17 +450,18 @@ pub(super) fn reduced_motion() -> bool {
         .is_some_and(|m| m.matches())
 }
 
-/// 蒼蠅本身（像素風 SVG：身體、紅眼、兩片會拍的翅膀）。`zone_ref` 是活動區（CSS `.throne-flyzone`，
+/// 蝙蝠本身（像素風 SVG：身體、紅眼、兩片會拍的翅膀）。`zone_ref` 是活動區（CSS `.throne-batzone`，
 /// 舞台的子元素，已 overflow 裁切）、`stage_ref` 是 `.throne`（寫入 `--yaw`／`--look`／`--nod`）。
 #[component]
-pub fn ThroneFly(
+pub fn ThroneBat(
     stage_ref: NodeRef<leptos::html::Div>,
     zone_ref: NodeRef<leptos::html::Div>,
-    /// 蒼蠅聲靜音（王座下的開關）
+    /// 蝙蝠聲靜音（王座下的開關）
     muted: RwSignal<bool>,
 ) -> impl IntoView {
-    let fly_ref = NodeRef::<leptos::html::Div>::new();
+    let bat_ref = NodeRef::<leptos::html::Div>::new();
     let shadow_ref = NodeRef::<leptos::html::Div>::new();
+    let portal_ref = NodeRef::<leptos::html::Div>::new();
     // on_cleanup 要求 Send：用原子旗標（wasm 單執行緒，等同 Cell）。卸載後由下一格 rAF 收拾
     // （拿掉事件監聽、關掉 AudioContext）——所以卸載時不取消 rAF。
     let alive = Arc::new(AtomicBool::new(true));
@@ -374,11 +469,12 @@ pub fn ThroneFly(
     Effect::new({
         let alive = alive.clone();
         move |_| {
-            let (Some(stage), Some(zone_el), Some(fly_el), Some(shadow_el)) = (
+            let (Some(stage), Some(zone_el), Some(bat_el), Some(shadow_el), Some(portal_el)) = (
                 stage_ref.get(),
                 zone_ref.get(),
-                fly_ref.get(),
+                bat_ref.get(),
                 shadow_ref.get(),
+                portal_ref.get(),
             ) else {
                 return;
             };
@@ -388,15 +484,15 @@ pub fn ThroneFly(
             let Some(win) = web_sys::window() else {
                 return;
             };
-            let state = Rc::new(RefCell::new(None::<Fly>));
+            let state = Rc::new(RefCell::new(None::<Bat>));
             // 聲音：第一次按下（滑鼠／觸控／鍵盤）才建立 AudioContext（自動播放政策）
-            let buzz: Rc<RefCell<Option<Buzz>>> = Rc::new(RefCell::new(None));
+            let flutter: Rc<RefCell<Option<Flutter>>> = Rc::new(RefCell::new(None));
             let on_gesture: Closure<dyn FnMut()> = Closure::new({
-                let buzz = buzz.clone();
+                let flutter = flutter.clone();
                 move || {
-                    let mut b = buzz.borrow_mut();
+                    let mut b = flutter.borrow_mut();
                     if b.is_none() {
-                        *b = Buzz::new();
+                        *b = Flutter::new();
                     }
                 }
             });
@@ -410,6 +506,7 @@ pub fn ThroneFly(
             let alive = alive.clone();
             let win2 = win.clone();
             let mut on_gesture = Some(on_gesture);
+            let mut was_landed = false;
             *tick.borrow_mut() = Some(Closure::new(move |ms: f64| {
                 if !alive.load(Ordering::Relaxed) {
                     // 元件已卸載：拿掉監聽、關聲音、斷開閉包自我引用，讓它被回收
@@ -421,7 +518,7 @@ pub fn ThroneFly(
                             );
                         }
                     }
-                    if let Some(b) = buzz.borrow_mut().take() {
+                    if let Some(b) = flutter.borrow_mut().take() {
                         b.close();
                     }
                     tick2.borrow_mut().take();
@@ -429,7 +526,7 @@ pub fn ThroneFly(
                 }
                 let t = ms / 1000.0;
                 let mut st = state.borrow_mut();
-                let fly = st.get_or_insert_with(|| Fly::new(t));
+                let bat = st.get_or_insert_with(|| Bat::new(t));
                 // 先讀尺寸（舞台寬為單位）
                 let sw = stage.offset_width() as f64;
                 if sw > 0.0 {
@@ -444,16 +541,25 @@ pub fn ThroneFly(
                         r: (zw - ox) / sw,
                         b: (zh - oy) / sw,
                     };
-                    let dt = fly.last_t.map_or(0.0, |lt| (t - lt).clamp(0.0, 0.05));
-                    fly.last_t = Some(t);
-                    let nod = fly.step(t, dt, zone);
+                    let dt = bat.last_t.map_or(0.0, |lt| (t - lt).clamp(0.0, 0.05));
+                    bat.last_t = Some(t);
+                    let nod = bat.step(t, dt, zone);
 
-                    // 頭（只轉水平）與眼珠跟著蒼蠅；蒼蠅不在時慢慢回正
+                    // 頭（只轉水平）與眼珠跟著蝙蝠；蝙蝠不在時慢慢回正
                     let head_x = THRONE_HEAD_ORIGIN.0 as f64 / 100.0;
-                    let (fsx, fsy) = fly.screen();
+                    let (fsx, fsy) = bat.screen();
                     // 遠處的小點還不太注意，飛近了才轉頭盯著
-                    let attention = ((5.0 - fly.w.2) / 3.0).clamp(0.0, 1.0);
-                    let (yaw_to, look_to, rate) = if fly.visible() && attention > 0.0 {
+                    let attention = ((5.0 - bat.w.2) / 3.0).clamp(0.0, 1.0);
+                    // 蝙蝠剛飛不見：盯著消失的地方、張口驚訝、頭往後一縮
+                    let surprised = bat.surprise.filter(|(s0, _)| t - s0 < SURPRISE_LEN);
+                    let (yaw_to, look_to, rate) = if let Some((_, (gx, _))) = surprised {
+                        let dx = gx - head_x;
+                        (
+                            -(dx / 0.6).clamp(-1.0, 1.0) * THRONE_HEAD_TURN as f64,
+                            (dx / 0.3).clamp(-1.0, 1.0),
+                            1.0,
+                        )
+                    } else if bat.visible() && attention > 0.0 {
                         let dx = fsx - head_x;
                         (
                             -(dx / 0.6).clamp(-1.0, 1.0) * THRONE_HEAD_TURN as f64 * attention,
@@ -463,18 +569,36 @@ pub fn ThroneFly(
                     } else {
                         (0.0, 0.0, 0.35)
                     };
-                    fly.yaw += (yaw_to - fly.yaw) * (1.0 - (-dt * 3.5 * rate).exp());
-                    fly.look += (look_to - fly.look) * (1.0 - (-dt * 10.0 * rate).exp());
+                    bat.yaw += (yaw_to - bat.yaw) * (1.0 - (-dt * 3.5 * rate).exp());
+                    bat.look += (look_to - bat.look) * (1.0 - (-dt * 10.0 * rate).exp());
 
                     // 再寫
                     let s = web_sys::HtmlElement::style(&stage);
-                    let _ = s.set_property("--yaw", &format!("{:.2}", fly.yaw));
-                    let _ = s.set_property("--look", &format!("{:.3}", fly.look));
+                    let _ = s.set_property("--yaw", &format!("{:.2}", bat.yaw));
+                    let _ = s.set_property("--look", &format!("{:.3}", bat.look));
+                    let nod = match surprised {
+                        Some((s0, _)) => {
+                            let k = ((t - s0) / 0.45).clamp(0.0, 1.0);
+                            nod + SURPRISE_JERK * (k * std::f64::consts::PI).sin()
+                        }
+                        None => nod,
+                    };
                     let _ = s.set_property("--nod", &format!("{nod:.2}"));
-                    let landed = matches!(fly.phase, Phase::Landed(..));
-                    let angle = if landed { fly.rest_angle } else { fly.angle };
+                    let _ = stage.set_attribute(
+                        "data-surprised",
+                        if surprised.is_some() { "1" } else { "0" },
+                    );
+                    let landed = matches!(bat.phase, Phase::Landed(..));
+                    // 倒掛時整隻翻過來、微微晃；坐著擺正
+                    let target = match (landed, bat.hang) {
+                        (true, true) => 180.0 + (t * 1.7).sin() * 4.0,
+                        (true, false) => 0.0,
+                        _ => bat.angle,
+                    };
+                    bat.pose_angle += (target - bat.pose_angle) * (1.0 - (-dt * 9.0).exp());
+                    let angle = bat.pose_angle;
                     // 飛行時：懸停般上下浮動＋高頻抖動（嗡嗡感），幅度隨距離縮小；停著不動
-                    let d = fly.w.2;
+                    let d = bat.w.2;
                     let (bx, by) = if landed {
                         (0.0, 0.0)
                     } else {
@@ -488,7 +612,7 @@ pub fn ThroneFly(
                     // 透視：大小＝1／D（遠處至少留一個小點）、貼近鏡頭時失焦
                     let sc = (1.0 / d).max(0.1);
                     let blur = ((0.75 - d) * 8.0).max(0.0);
-                    let fs = web_sys::HtmlElement::style(&fly_el);
+                    let fs = web_sys::HtmlElement::style(&bat_el);
                     let _ = fs.set_property(
                         "transform",
                         &format!(
@@ -503,9 +627,27 @@ pub fn ThroneFly(
                             String::new()
                         },
                     );
-                    let _ = fs.set_property("opacity", &format!("{:.3}", fly.alpha()));
+                    let _ = fs.set_property("opacity", &format!("{:.3}", bat.alpha()));
+                    // 傳送門（黑洞）
+                    let ps = web_sys::HtmlElement::style(&portal_el);
+                    match bat.portal_now(t) {
+                        Some((qx, qy, qs)) => {
+                            let _ = ps.set_property(
+                                "transform",
+                                &format!(
+                                    "translate({:.1}px,{:.1}px) scale({qs:.3})",
+                                    ox + qx * sw,
+                                    oy + qy * sw
+                                ),
+                            );
+                            let _ = ps.set_property("opacity", "1");
+                        }
+                        None => {
+                            let _ = ps.set_property("opacity", "0");
+                        }
+                    }
                     // 地面影子
-                    let (hx, hy, ha, hs) = fly.shadow();
+                    let (hx, hy, ha, hs) = bat.shadow();
                     let hs_style = web_sys::HtmlElement::style(&shadow_el);
                     let _ = hs_style.set_property(
                         "transform",
@@ -516,16 +658,19 @@ pub fn ThroneFly(
                         ),
                     );
                     let _ = hs_style.set_property("opacity", &format!("{ha:.3}"));
-                    let _ = fly_el.set_attribute("data-landed", if landed { "1" } else { "0" });
+                    let _ = bat_el.set_attribute("data-landed", if landed { "1" } else { "0" });
+                    // 剛停好：吱吱兩聲
+                    let just_landed = landed && !was_landed;
+                    was_landed = landed;
 
-                    // 嗡嗡聲：飛的時候才有，越快越高越大聲、離吉祥物近大聲一點，左右聲像跟著蒼蠅
-                    if let Some(b) = buzz.borrow().as_ref() {
+                    // 振翅聲：飛的時候才有，飛得快、離鏡頭近（1／D）大聲；左右聲像跟著蝙蝠；剛停好吱吱兩聲
+                    if let Some(b) = flutter.borrow().as_ref() {
                         let hidden = doc.as_ref().is_some_and(|d| d.hidden());
                         let on = !hidden && !muted.try_get_untracked().unwrap_or(true);
                         b.set_running(on);
                         if on {
-                            let flying = fly.visible() && !landed;
-                            let sp = (fly.v.0.hypot(fly.v.1).hypot(fly.v.2)
+                            let flying = bat.visible() && !landed;
+                            let sp = (bat.v.0.hypot(bat.v.1).hypot(bat.v.2)
                                 / (MAX_SPEED * d.max(0.6)))
                             .min(1.2);
                             // 聲音大小跟距離走（1／D）：遠處的小點幾乎聽不到，衝到鏡頭前最大聲
@@ -535,8 +680,11 @@ pub fn ThroneFly(
                             } else {
                                 0.0
                             };
-                            let freq = 175.0 + 55.0 * sp + rnd_in(-6.0, 6.0);
-                            b.set(level, freq, (fsx - 0.5) / 0.8);
+                            let pan = (fsx - 0.5) / 0.8;
+                            b.set(level, pan);
+                            if just_landed {
+                                b.chirp(0.5 + 0.5 * near);
+                            }
                         }
                     }
                 }
@@ -556,22 +704,34 @@ pub fn ThroneFly(
     on_cleanup(move || alive.store(false, Ordering::Relaxed));
 
     view! {
-      <div class="throne-fly-shadow" node_ref=shadow_ref></div>
-      <div class="throne-fly" node_ref=fly_ref data-landed="0">
-        <svg viewBox="0 0 9 11" shape-rendering="crispEdges">
-          <g class="throne-fly-wing throne-fly-wing-l">
-            <rect x="0" y="2" width="3" height="5" />
-            <rect x="1" y="7" width="2" height="1" />
+      <div class="throne-portal" node_ref=portal_ref>
+        <div class="throne-portal-swirl"></div>
+      </div>
+      <div class="throne-bat-shadow" node_ref=shadow_ref></div>
+      <div class="throne-bat" node_ref=bat_ref data-landed="0">
+        // 正面看的蝙蝠：兩片膜翼（指骨＋扇形下緣）各包在自己的拍翅框裡繞肩膀上下拍；右翼＝左翼鏡像
+        <svg viewBox="0 0 40 26">
+          <g class="throne-bat-side">
+            <g class="throne-bat-wing">
+              <path class="throne-bat-membrane"
+                d="M17 11 L11 5 L1.5 6.5 Q3.5 9.5 2.8 13 Q5.2 11.2 7.2 13.6 Q9.2 11.6 11.2 14.4 Q13.6 12.6 17.5 16 Z" />
+              <path class="throne-bat-bone" d="M17 11 L11 5 L1.5 6.5 M11 5 L2.8 13 M11 5 L7.2 13.6 M11 5 L11.2 14.4" />
+            </g>
           </g>
-          <g class="throne-fly-wing throne-fly-wing-r">
-            <rect x="6" y="2" width="3" height="5" />
-            <rect x="6" y="7" width="2" height="1" />
+          <g class="throne-bat-side" transform="translate(40 0) scale(-1 1)">
+            <g class="throne-bat-wing">
+              <path class="throne-bat-membrane"
+                d="M17 11 L11 5 L1.5 6.5 Q3.5 9.5 2.8 13 Q5.2 11.2 7.2 13.6 Q9.2 11.6 11.2 14.4 Q13.6 12.6 17.5 16 Z" />
+              <path class="throne-bat-bone" d="M17 11 L11 5 L1.5 6.5 M11 5 L2.8 13 M11 5 L7.2 13.6 M11 5 L11.2 14.4" />
+            </g>
           </g>
-          <rect class="throne-fly-body" x="3" y="2" width="3" height="8" />
-          <rect class="throne-fly-body" x="4" y="10" width="1" height="1" />
-          <rect class="throne-fly-eye" x="2" y="0" width="2" height="2" />
-          <rect class="throne-fly-eye" x="5" y="0" width="2" height="2" />
-          <rect class="throne-fly-body" x="4" y="1" width="1" height="1" />
+          <ellipse class="throne-bat-body" cx="20" cy="15" rx="3.8" ry="5.4" />
+          <ellipse class="throne-bat-belly" cx="20" cy="16" rx="2.2" ry="3.4" />
+          <path class="throne-bat-body" d="M16.6 8.6 L16.8 3.2 L19 7 Z M23.4 8.6 L23.2 3.2 L21 7 Z" />
+          <circle class="throne-bat-body" cx="20" cy="9.2" r="3.6" />
+          <circle class="throne-bat-eye" cx="18.6" cy="9" r="0.9" />
+          <circle class="throne-bat-eye" cx="21.4" cy="9" r="0.9" />
+          <path class="throne-bat-feet" d="M18.6 20.2 L18.2 21.6 M21.4 20.2 L21.8 21.6" />
         </svg>
       </div>
     }

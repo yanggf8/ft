@@ -1647,17 +1647,19 @@ input[type="range"]:disabled { opacity: 0.6; }
 .throne .throne-stack { position: absolute; inset: 0; overflow: visible; }
 .throne-stack .stack-layer { left: 0; width: 100%; top: auto; bottom: calc(var(--mw) * var(--mb) * -1); }
 .throne-stack .stack-spin { animation: none; }
-/* 頭跟著蒼蠅（components/throne_fly.rs 每格寫 .throne 的 --yaw／--look／--nod）：
+/* 頭跟著蝙蝠（components/throne_bat.rs 每格寫 .throne 的 --yaw／--look／--nod）：
    --yaw 水平轉頭（度）；--nod 點頭——越高的層（--i 相對頭的層範圍 --hz0..+--hzs）往前低越多，像低頭；
-   眼珠（.stack-cell-c，跟頭同一個轉框）在眼眶裡左右移 --look × --eye-shift（層框 %）。沒寫入時都是 0＝正前方。 */
+   眼珠（.throne-eyes，跟頭同一個轉框）在眼眶裡左右移 --look × --eye-shift（層框 %）。沒寫入時都是 0＝正前方。 */
 .throne-stack .throne-head {
   transform: translateY(calc(var(--nod, 0) * clamp(0, (var(--i) - var(--hz0, 0)) / var(--hzs, 1), 1) * 1%))
              rotate(calc(var(--yaw, 0) * 1deg));
 }
-.throne-stack .stack-cell-c {
-  background-image: var(--sheet-c);
-  transform: translateX(calc(var(--look, 0) * var(--eye-shift, 0) * 1%));
-}
+.throne-stack .stack-cell-x0 { background-image: var(--sheet-x0); }
+.throne-stack .stack-cell-x1 { background-image: var(--sheet-x1); }
+.throne-stack .throne-eyes { transform: translateX(calc(var(--look, 0) * var(--eye-shift, 0) * 1%)); }
+/* 驚訝的 O 形嘴：平常隱藏；蝙蝠飛不見時 throne_bat.rs 設 .throne[data-surprised="1"] 張口 */
+.throne-stack .throne-mouth-o { opacity: 0; }
+.throne[data-surprised="1"] .throne-stack .throne-mouth-o { opacity: 1; }
 /* 尾巴（醒著）：繞尾巴根部左右甩 ±10°（與 throne.py TAIL_WAG 一致，產生器照這範圍做遮擋檢查）；
    越往尾巴尖的層甩得越晚一點，像一條軟尾巴 */
 .throne-stack .stack-cell-d { background-image: var(--sheet-d); }
@@ -1666,33 +1668,38 @@ input[type="range"]:disabled { opacity: 0.6; }
   animation-delay: calc(var(--i) * -0.03s);
 }
 @keyframes throne-tail { from { transform: rotate(-10deg); } to { transform: rotate(10deg); } }
-/* 蒼蠅活動區：舞台的子元素，比舞台寬（左右各延伸、往上到標題下），overflow 裁切——飛進飛出不撐出橫向捲軸
+/* 蝙蝠活動區：舞台的子元素，比舞台寬（左右各延伸、往上到標題下），overflow 裁切——飛進飛出不撐出橫向捲軸
    （2026-11-24 教訓：超出舞台的動畫元素都要裁切）。以 left 置中（不用 transform，JS 讀 offsetLeft）。 */
-.throne-flyzone {
+.throne-batzone {
   --fzw: min(720px, calc(100vw - 2.5rem));
   position: absolute; top: -18%; bottom: -2%; left: calc((100% - var(--fzw)) / 2); width: var(--fzw);
   overflow: hidden; pointer-events: none;
 }
-.throne-fly {
-  /* 約層寬 7%（300px 舞台≈21px）：再小停在淺色石框上就看不出來 */
-  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.07); aspect-ratio: 9 / 11;
-  margin: calc(var(--mw) * -0.043) 0 0 calc(var(--mw) * -0.035); opacity: 0; will-change: transform;
+/* 傳送門黑洞（throne_bat.rs 每格寫 transform 的位置與開合大小）：蝙蝠從洞心以遠方小點飛出、飛回遠方時鑽回去。
+   扁橢圓（看過去有透視）、深紫洞心＋發光邊緣＋慢轉的旋渦。 */
+.throne-portal {
+  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.26); aspect-ratio: 1.8 / 1;
+  margin: calc(var(--mw) * -0.0722) 0 0 calc(var(--mw) * -0.13); opacity: 0; will-change: transform;
+  border-radius: 50%; overflow: hidden;
+  background: radial-gradient(closest-side, #07030f 0%, #150a2c 48%, #3d2577 72%, #8f6ad8 88%, rgba(190, 160, 255, 0) 100%);
+  box-shadow: 0 0 calc(var(--mw) * 0.03) rgba(150, 110, 240, 0.55);
 }
-/* 地面影子（throne_fly.rs 每格寫 transform／opacity）：飛高淡而散、降落時收到腳下 */
-.throne-fly-shadow {
-  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.065); height: calc(var(--mw) * 0.022);
-  margin: calc(var(--mw) * -0.011) 0 0 calc(var(--mw) * -0.0325); border-radius: 50%;
+.throne-portal-swirl {
+  position: absolute; inset: -40% -10%;
+  background: repeating-conic-gradient(from 0deg, rgba(190, 160, 255, 0.28) 0deg 14deg, rgba(0, 0, 0, 0) 14deg 45deg);
+  -webkit-mask-image: radial-gradient(closest-side, rgba(0, 0, 0, 0) 22%, #000 55%, rgba(0, 0, 0, 0) 92%);
+  mask-image: radial-gradient(closest-side, rgba(0, 0, 0, 0) 22%, #000 55%, rgba(0, 0, 0, 0) 92%);
+  animation: throne-portal-spin 2.4s linear infinite;
+}
+@keyframes throne-portal-spin { to { transform: rotate(360deg); } }
+/* 地面影子（throne_bat.rs 每格寫 transform／opacity）：飛高淡而散、降落時收到腳下 */
+.throne-bat-shadow {
+  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.1); height: calc(var(--mw) * 0.026);
+  margin: calc(var(--mw) * -0.013) 0 0 calc(var(--mw) * -0.05); border-radius: 50%;
   background: radial-gradient(closest-side, rgba(40, 28, 70, 0.9), rgba(40, 28, 70, 0)); opacity: 0;
   will-change: transform;
 }
-.throne-fly svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.throne-fly-body { fill: #2e2a40; }
-.throne-fly-eye { fill: #c8405a; }
-.throne-fly-wing { fill: #e6eeff; fill-opacity: 0.75; transform-box: fill-box; animation: throne-fly-buzz 70ms linear infinite alternate; }
-.throne-fly-wing-l { transform-origin: 100% 30%; }
-.throne-fly-wing-r { transform-origin: 0% 30%; }
-@keyframes throne-fly-buzz { from { transform: scaleX(1); } to { transform: scaleX(0.25); } }
-/* 蒼蠅聲開關（王座下方；--primary-deep on --surface 對比足夠，焦點框同 .mascot-wake） */
+/* 蝙蝠聲開關（王座下方；--primary-deep on --surface 對比足夠，焦點框同 .mascot-wake） */
 .throne-sound {
   display: block; margin: -0.35rem auto 0.5rem; padding: 0.3rem 0.85rem; min-height: 32px;
   border: 1px solid var(--surface-tint); border-radius: 999px; background: var(--surface);
@@ -1700,10 +1707,37 @@ input[type="range"]:disabled { opacity: 0.6; }
 }
 .throne-sound[aria-pressed="false"] { color: var(--silver-dim); }
 .throne-sound:focus-visible { outline: 3px solid var(--starlight); outline-offset: 2px; }
-/* 停著：翅膀收攏不拍，偶爾搓搓手（整隻輕輕抖一下） */
-.throne-fly[data-landed="1"] .throne-fly-wing { animation: none; transform: scaleX(0.55); }
-.throne-fly[data-landed="1"] svg { animation: throne-fly-rub 2.2s steps(2) infinite; }
-@keyframes throne-fly-rub { 0%, 80% { transform: none; } 85% { transform: translateX(4%); } 92% { transform: translateX(-4%); } }
+.throne-bat {
+  /* 王座平面（D＝1）時翼展約層寬 15%（300px 舞台≈45px）；大小由 throne_bat.rs 的透視倍率 1／D 縮放 */
+  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.15); aspect-ratio: 40 / 26;
+  margin: calc(var(--mw) * -0.0525) 0 0 calc(var(--mw) * -0.075); opacity: 0; will-change: transform;
+}
+.throne-bat svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.throne-bat-body { fill: #3a2d5e; }
+.throne-bat-belly { fill: #5a4a86; }
+.throne-bat-eye { fill: #ffd76a; }
+.throne-bat-feet { stroke: #3a2d5e; stroke-width: 0.9; stroke-linecap: round; fill: none; }
+.throne-bat-membrane { fill: #4b3a78; stroke: #2e2350; stroke-width: 0.5; stroke-linejoin: round; }
+.throne-bat-bone { stroke: #7a68b0; stroke-width: 0.55; stroke-linecap: round; fill: none; }
+/* 拍翅：繞肩膀（17,11）上下大幅擺動，往下拍時翼面縮短（側看的透視）；一個來回 120ms
+   ＝throne_flutter.rs FLAP_HZ。右翼外框已鏡像，同一組 keyframes 兩邊對稱。 */
+.throne-bat-wing {
+  transform-box: view-box; transform-origin: 17px 11px;
+  animation: throne-bat-flap 60ms ease-in-out infinite alternate;
+}
+@keyframes throne-bat-flap {
+  from { transform: rotate(38deg) scaleY(1.05); }
+  to { transform: rotate(-34deg) scaleX(0.82) scaleY(0.7); }
+}
+/* 停著：收翅包住身體（坐著）；倒掛時整隻由 JS 轉 180° */
+/* 收翅用 0.35 秒過渡，不一格跳到收好（2026-12-04：落地會閃一下） */
+.throne-bat[data-landed="1"] .throne-bat-wing { animation: throne-bat-fold 0.35s ease-out forwards; }
+@keyframes throne-bat-fold {
+  from { transform: rotate(10deg) scale(1, 0.9); }
+  to { transform: rotate(-72deg) scale(0.62, 0.55); }
+}
+.throne-bat[data-landed="1"] svg { animation: throne-bat-twitch 3.1s steps(2) 0.5s infinite; }
+@keyframes throne-bat-twitch { 0%, 84% { transform: none; } 88% { transform: scale(1.04, 0.97); } 94% { transform: none; } }
 .throne-sky { position: absolute; display: block; image-rendering: pixelated; }
 /* 天空：椅背遮罩（產生器畫的 orbit-mask：椅背正面減去貓與扶手）。轉輪上夜空組（月亮＋雲＋星星）在上、
    太陽在轉軸（--wx/--wy，頭頂與月亮之間）對面；轉 180° 就是月亮轉下去、太陽轉上來，再轉 180° 換回來。 */
@@ -1795,7 +1829,7 @@ input[type="range"]:disabled { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) {
   .mascot-joy:not(.mascot-hidden) { animation: none; }
   .mascot-stack .stack-spin { animation: none; transform: rotate(-12deg); }
-  .throne-flyzone { display: none; }
+  .throne-batzone { display: none; }
   .throne-stack .throne-tail,
   .throne-stack .throne-head, .throne-wheel, .throne-night, .throne-day, .throne-clouds { animation: none; }
   .throne-sun img.throne-sun-dash { animation: none; opacity: 0; }
