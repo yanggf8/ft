@@ -15,11 +15,25 @@ pub const THRONE_STAGE_B: f32 = 0.256;
 /// 頭的轉軸（層框內 x%, y%）＝ CSS `transform-origin`。
 pub const THRONE_HEAD_ORIGIN: (f32, f32) = (50.0, 43.75);
 
+/// 眼珠圖集（只給醒著的月牙頭；與頭同層數、同轉軸）：hash；有眼珠的層 (最低, 最高)。
+pub const THRONE_EYES: &str = "2e63d7f3eada";
+pub const THRONE_EYE_Z: (usize, usize) = (40, 47);
+/// 眼珠在眼眶裡左右移動的上限（層框寬 %）。
+pub const THRONE_EYE_SHIFT: f32 = 1.406;
+/// 尾巴圖集（醒著才有，睡覺的尾巴畫在身體裡）：hash；有尾巴的層 (最低, 最高)；轉軸（層框內 x%, y%）＝尾巴根部。
+pub const THRONE_TAIL: &str = "8342b2412532";
+pub const THRONE_TAIL_Z: (usize, usize) = (16, 38);
+pub const THRONE_TAIL_ORIGIN: (f32, f32) = (40.625, 40.625);
+/// 頭的層範圍 (最低, 最高)：點頭時越高的層往前低越多（像低頭）。
+pub const THRONE_HEAD_Z: (usize, usize) = (34, 60);
+/// 轉頭角度上限（±度）：產生器的碰撞檢查照這範圍算，轉頭跟蒼蠅時夾在這裡。
+pub const THRONE_HEAD_TURN: f32 = 16.0;
+
 /// 身體圖集：(姿勢, hash)。
-pub const THRONE_BODY: [(&str, &str); 2] = [("wave", "da30f805ed6f"), ("sleep", "eb06f6e8403e")];
+pub const THRONE_BODY: [(&str, &str); 2] = [("wave", "48e0a4633b9e"), ("sleep", "abd1188a92c1")];
 /// 頭圖集：("crescent" 或 "sleep", hash)。
 pub const THRONE_HEAD: [(&str, &str); 2] =
-    [("crescent", "35e4f3102e6b"), ("sleep", "24376ceb4341")];
+    [("crescent", "e26c3e9f05a8"), ("sleep", "b513be717df3")];
 /// 椅背月亮（當晚月相，鍵＝`MoonPhase::key()`）：(月相, hash)。
 pub const THRONE_MOONS: [(&str, &str); 5] = [
     ("new", "ad282a4fc8b0"),
@@ -40,7 +54,7 @@ pub const THRONE_CLOUD_IMGS: [(&str, &str); 2] = [("0", "1f7f228264bb"), ("1", "
 /// 椅背上飄的雲：(形狀, 雲底 bottom%, 寬%)；飄動時間在 style.css `.throne-cloud`。
 pub const THRONE_CLOUDS: [(&str, f32, f32); 2] = [("0", 76.319, 39.062), ("1", 68.154, 40.625)];
 pub const THRONE_STAR: &str = "7fadd2823f0c";
-pub const THRONE_ORBIT_MASK: &str = "578f6a610b42";
+pub const THRONE_ORBIT_MASK: &str = "5655b414cb13";
 /// 月亮／太陽在舞台上的位置：(left%, bottom%, width%, height%)（%＝舞台寬／高）。
 pub const THRONE_SKY_RECT: (f32, f32, f32, f32) = (30.469, 77.668, 32.812, 18.807);
 /// 夜空的星星中心：(left%, bottom%)；星星寬（%＝舞台寬）。

@@ -172,6 +172,15 @@ pub fn SpriteStackSheet(
     }
 }
 
+/// `SpriteStackSheetDuo` 身體上另一個自己會動的部位（尾巴）：圖集、有內容的層 (最低, 最高)、
+/// 轉軸（層框內 x%, y%）、轉框的 class（動畫）。
+pub struct StackPart {
+    pub src: String,
+    pub z: (usize, usize),
+    pub origin: (f32, f32),
+    pub class: String,
+}
+
 /// 雙圖集版（首頁月亮王座）：每層兩格——身體（`--sheet`，`.stack-spin`）與頭（`--sheet-b`，
 /// `.stack-spin` 再加 `head_class`）。兩張圖集層數相同、逐層交錯疊，所以前後遮擋仍正確；
 /// 只有頭那一格掛動畫（例如轉頭），身體靜止。轉軸用 `head_origin`（層框內 x%, y%）。
@@ -192,6 +201,13 @@ pub fn SpriteStackSheetDuo(
     head_class: String,
     /// 頭的轉軸（層框內 x%, y%）
     head_origin: (f32, f32),
+    /// 疊在頭上、跟著頭轉的第三張圖集（眼珠）：(網址, 最低層, 最高層)；只在這些層放格子（CSS `.stack-cell-c`）
+    #[prop(default = None)]
+    head_extra: Option<(String, usize, usize)>,
+    /// 身體上另一個自己會動的部位（尾巴）：(網址, 最低層, 最高層, 轉軸 (x%, y%), class)；
+    /// 每層多一格 `.stack-cell-d`，包在自己的轉框裡
+    #[prop(default = None)]
+    body_extra: Option<StackPart>,
     /// 額外 class
     #[prop(optional, into)]
     class: String,
@@ -210,6 +226,12 @@ pub fn SpriteStackSheetDuo(
         }
     };
     let (ox, oy) = head_origin;
+    let extra_range = head_extra.as_ref().map(|(_, lo, hi)| (*lo, *hi));
+    let extra_src = head_extra.map(|(src, _, _)| src);
+    let part = body_extra
+        .as_ref()
+        .map(|p| (p.z.0, p.z.1, p.origin, p.class.clone()));
+    let part_src = body_extra.map(|p| p.src);
     let slices = (0..layers * 2)
         .map(|k| {
             let z = k / 2;
@@ -224,8 +246,19 @@ pub fn SpriteStackSheetDuo(
                 <div class="stack-spin">
                   <div class="stack-cell" style=bg.clone()></div>
                 </div>
+                {part
+                  .clone()
+                  .filter(|(lo, hi, _, _)| (*lo..=*hi).contains(&z))
+                  .map(|(_, _, (px, py), c)| view! {
+                    <div class=format!("stack-spin {c}") style=format!("transform-origin:{px}% {py}%")>
+                      <div class="stack-cell stack-cell-d" style=bg.clone()></div>
+                    </div>
+                  })}
                 <div class=format!("stack-spin {head_class}") style=format!("transform-origin:{ox}% {oy}%")>
-                  <div class="stack-cell stack-cell-b" style=bg></div>
+                  <div class="stack-cell stack-cell-b" style=bg.clone()></div>
+                  {extra_range
+                    .filter(|(lo, hi)| (*lo..=*hi).contains(&z))
+                    .map(|_| view! { <div class="stack-cell stack-cell-c" style=bg></div> })}
                 </div>
               </div>
             }
@@ -234,11 +267,17 @@ pub fn SpriteStackSheetDuo(
     view! {
       <div
         class=format!("stack-stage {class}")
-        style=format!("--sheet:url('{src}');--sheet-b:url('{head_src}');--cols:{cols};--rows:{rows};{style}")
+        style=format!(
+            "--sheet:url('{src}');--sheet-b:url('{head_src}');{}{}--cols:{cols};--rows:{rows};{style}",
+            extra_src.as_ref().map_or(String::new(), |e| format!("--sheet-c:url('{e}');")),
+            part_src.as_ref().map_or(String::new(), |e| format!("--sheet-d:url('{e}');"))
+        )
         aria-hidden="true"
       >
         <img class="stack-preload" src=src.clone() alt="" />
         <img class="stack-preload" src=head_src.clone() alt="" />
+        {extra_src.clone().map(|e| view! { <img class="stack-preload" src=e alt="" /> })}
+        {part_src.clone().map(|e| view! { <img class="stack-preload" src=e alt="" /> })}
         {slices}
       </div>
     }

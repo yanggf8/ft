@@ -33,7 +33,10 @@ SHEET_SCALE = 2     # 圖集每格像素（pixelated 放大）
 COLS = 8
 SQUASH = mg.SQUASH
 LIFT = mg.LIFT
-HEAD_TURN = 16      # 轉頭角度（±度），與 style.css .throne-head 的 keyframes 一致
+HEAD_TURN = 16      # 轉頭角度（±度）上限：throne.rs 跟著蒼蠅轉頭時夾在這範圍（碰撞檢查也照這範圍算）
+TAIL_WAG = 10       # 尾巴左右甩的角度（±度），與 style.css .throne-tail 的 keyframes 一致（碰撞檢查也照這範圍算）
+TAIL_PIVOT = (C - 6, C - 6)     # 尾巴的轉軸（切片座標）＝尾巴根部（左後腰）
+EYE_SHIFT = 0.9     # 眼珠左右移動上限（格）：眼珠（TEAL＋反光）拆成獨立一疊，在眼眶（INK）裡平移不出框
 ROOT = os.path.join(HERE, "..", "..", "crates", "web", "assets", "mascot", "throne")
 RUST_OUT = os.path.join(HERE, "..", "..", "crates", "web", "src", "components", "throne_stacks.rs")
 
@@ -121,7 +124,7 @@ def throne():
 
 def seated_cat(pose, phase):
   """坐姿月亮貓：拿掉站姿的腿與靴（z<6）、移到座面；大腿向前、小腿垂下、條紋長襪＋靴子。
-  回傳 (身體體素, 頭體素)。"""
+  回傳 (身體體素, 頭體素, 尾巴體素)；尾巴另成一疊（醒著時左右甩）。"""
   m = mg.build(pose, phase)
   head_keys = {k for k, c in m.head.items() if m.v.get(k) == c}
   body, head = {}, {}
@@ -147,6 +150,7 @@ def seated_cat(pose, phase):
       t = i / 6
       pts.append(tuple(a[j] + (b[j] - a[j]) * t for j in range(3)))
   pts.append(path[-1])
+  tail = {}
   for i, (x, y, z) in enumerate(pts):
     r = 2.2 if i < len(pts) - 4 else 1.9
     col = mg.MINT if i >= len(pts) - 12 and (i // 3) % 2 == 0 else mg.LAV
@@ -154,14 +158,25 @@ def seated_cat(pose, phase):
       for yy in range(int(y - r) - 1, int(y + r) + 2):
         for zz in range(int(z - r) - 1, int(z + r) + 2):
           if (xx - x) ** 2 + (yy - y) ** 2 + ((zz - z) * LIFT) ** 2 <= r * r:
-            body[(xx, yy, zz)] = col
-  return body, head
+            tail[(xx, yy, zz)] = col
+  for k in tail:
+    body.pop(k, None)
+  return body, head, tail
 
 
-def rotate_part(part, deg):
-  """把頭體素繞 HEAD_PIVOT 轉 deg 度（只用於碰撞檢查）。"""
+def split_eyes(head):
+  """把眼珠（TEAL 虹膜＋WHITE 反光，只出現在眼睛）拆出來；頭上原位改成眼眶色 INK，眼珠平移時露出的是深色眼底。
+  睡覺的頭沒有眼珠，回傳空字典。"""
+  eyes = {k: c for k, c in head.items() if c in (mg.TEAL, mg.WHITE)}
+  for k in eyes:
+    head[k] = mg.INK
+  return eyes
+
+
+def rotate_part(part, deg, pivot=HEAD_PIVOT):
+  """把體素繞 pivot（預設頭的轉軸）轉 deg 度（只用於碰撞檢查與預覽）。"""
   t = math.radians(deg)
-  px, py = HEAD_PIVOT
+  px, py = pivot
   out = {}
   for (x, y, z), c in part.items():
     dx, dy = x - px, y - py
@@ -381,22 +396,29 @@ def build_all():
   th = throne()
   bodies, variants = {}, {}
   for pose, head_key in (("wave", "crescent"), ("sleep", "new")):
-    body, head = seated_cat(pose, head_key)
+    body, head, tail = seated_cat(pose, head_key)
+    # 醒著尾巴獨立一疊（會甩）；睡覺的尾巴直接畫在身體裡
+    if pose == "wave":
+      wag_tail = tail
+    else:
+      body = {**body, **tail}
     bodies[pose] = body
     variants["sleep" if pose == "sleep" else "crescent"] = head
+  eyes = split_eyes(variants["crescent"])
   top = max(z for part in [th, *bodies.values(), *variants.values()] for (_, _, z) in part)
   fronts = [th, *bodies.values()]
-  for h in variants.values():
+  for h in [*variants.values(), eyes]:
     fronts += [rotate_part(h, a) for a in range(-HEAD_TURN, HEAD_TURN + 1, 4)]
+  fronts += [rotate_part(wag_tail, a, TAIL_PIVOT) for a in range(-TAIL_WAG, TAIL_WAG + 1, 2)]
   moon_rect = overlay_rect(MOON_AT[0], MOON_AT[1], MOON_AT[2], MOON_AT[3])
   check_clear([("moon", moon_rect)], fronts)
-  mh, mb = stage_box([th, *bodies.values(), *variants.values()])
-  return th, bodies, variants, top, fronts, moon_rect, mh, mb
+  mh, mb = stage_box([th, *bodies.values(), *variants.values(), *[rotate_part(wag_tail, a, TAIL_PIVOT) for a in (-TAIL_WAG, TAIL_WAG)]])
+  return th, bodies, variants, eyes, wag_tail, top, fronts, moon_rect, mh, mb
 
 
 def main():
   os.makedirs(ROOT, exist_ok=True)
-  th, bodies, variants, top, fronts, moon_rect, mh, mb = build_all()
+  th, bodies, variants, eyes, tail, top, fronts, moon_rect, mh, mb = build_all()
   layers = top + 1
   for f in os.listdir(ROOT):
     if f.endswith(".webp"):
@@ -404,11 +426,18 @@ def main():
   body_rows, head_rows, moon_rows = [], [], []
   for pose, body in bodies.items():
     head = variants["sleep" if pose == "sleep" else "crescent"]
-    full = {**th, **body, **head}
+    full = {**th, **body, **head, **(tail if pose == "wave" else {})}
     body_rows.append((pose, save_sheet(f"body-{pose}", layers_of({**th, **body}, top, full))))
   for name, head in variants.items():
-    full = {**th, **bodies["sleep" if name == "sleep" else "wave"], **head}
+    full = {**th, **bodies["sleep" if name == "sleep" else "wave"], **head, **(tail if name != "sleep" else {})}
     head_rows.append((name, save_sheet(f"head-{name}", layers_of(head, top, full))))
+  full = {**th, **bodies["wave"], **tail, **variants["crescent"], **eyes}
+  tail_h = save_sheet("tail", layers_of(tail, top, full))
+  tail_z = (min(z for _, _, z in tail), max(z for _, _, z in tail))
+  tail_origin = (pct((TAIL_PIVOT[0] + 0.5) / N), pct((TAIL_PIVOT[1] + 0.5) / N))
+  eyes_h = save_sheet("eyes", layers_of(eyes, top, full))
+  eye_z = (min(z for _, _, z in eyes), max(z for _, _, z in eyes))
+  head_z = (min(z for _, _, z in variants["crescent"]), max(z for _, _, z in variants["crescent"]))
   for ph in PHASE_KEYS:
     moon_rows.append((ph, save_img(f"moon-{ph}", draw_moon(ph))))
   core_h = save_img("sun-core", draw_sun("core"))
@@ -453,6 +482,20 @@ pub const THRONE_STAGE_H: f32 = {mh};
 pub const THRONE_STAGE_B: f32 = {mb};
 /// 頭的轉軸（層框內 x%, y%）＝ CSS `transform-origin`。
 pub const THRONE_HEAD_ORIGIN: (f32, f32) = ({origin[0]}, {origin[1]});
+
+/// 眼珠圖集（只給醒著的月牙頭；與頭同層數、同轉軸）：hash；有眼珠的層 (最低, 最高)。
+pub const THRONE_EYES: &str = "{eyes_h}";
+pub const THRONE_EYE_Z: (usize, usize) = {eye_z};
+/// 眼珠在眼眶裡左右移動的上限（層框寬 %）。
+pub const THRONE_EYE_SHIFT: f32 = {pct(EYE_SHIFT / N)};
+/// 尾巴圖集（醒著才有，睡覺的尾巴畫在身體裡）：hash；有尾巴的層 (最低, 最高)；轉軸（層框內 x%, y%）＝尾巴根部。
+pub const THRONE_TAIL: &str = "{tail_h}";
+pub const THRONE_TAIL_Z: (usize, usize) = {tail_z};
+pub const THRONE_TAIL_ORIGIN: (f32, f32) = {tail_origin};
+/// 頭的層範圍 (最低, 最高)：點頭時越高的層往前低越多（像低頭）。
+pub const THRONE_HEAD_Z: (usize, usize) = {head_z};
+/// 轉頭角度上限（±度）：產生器的碰撞檢查照這範圍算，轉頭跟蒼蠅時夾在這裡。
+pub const THRONE_HEAD_TURN: f32 = {float(HEAD_TURN)};
 
 /// 身體圖集：(姿勢, hash)。
 pub const THRONE_BODY: [(&str, &str); {len(body_rows)}] = [
@@ -503,7 +546,9 @@ pub const THRONE_WHEEL: (f32, f32) = {WHEEL};
 def preview(out_dir):
   """舞台座標的合成預覽（與 CSS 同一套幾何，天空在 0°）：月亮＋星星（套遮罩），頭轉 -HEAD_TURN／0／+HEAD_TURN。"""
   os.makedirs(out_dir, exist_ok=True)
-  th, bodies, variants, top, fronts, moon_rect, mh, mb = build_all()
+  th, bodies, variants, eyes, tail, top, fronts, moon_rect, mh, mb = build_all()
+  variants = {**variants, "crescent": {**variants["crescent"], **eyes}}
+  bodies = {**bodies, "wave": {**bodies["wave"], **tail}}
   W = 384
   Hs = int(round(mh * W))
   mask = orbit_mask(th, fronts, mh, mb).resize((W, Hs), Image.NEAREST).getchannel("A")

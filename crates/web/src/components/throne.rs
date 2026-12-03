@@ -7,17 +7,20 @@
 //! 用 `SpriteStackSheetDuo` 逐層交錯疊，只有頭轉；花窗上的月亮（當晚月相）／太陽是 2D 像素疊加，位置在
 //! `throne_stacks.rs`（產生器已檢查不會蓋到前方體素）。星星層套產生器算好的遮罩（椅背正面減去前方體素），
 //! 繞著頭部中心公轉：繞到貓背後被擋、離開椅背就看不到。動畫與減少動態效果在 style.css `.throne*`。純裝飾。
+//! 2026-12-03：頭不再固定左右擺，改由 `throne_fly.rs` 的蒼蠅帶動——頭與眼珠跟著蒼蠅、停好後點頭。
 
 use ft_schema::moon::MoonPhase;
 use leptos::prelude::*;
 
+use super::throne_fly::ThroneFly;
 use super::throne_stacks::{
-    THRONE_BODY, THRONE_CLOUDS, THRONE_CLOUD_IMGS, THRONE_COLS, THRONE_GRID, THRONE_HEAD,
-    THRONE_HEAD_ORIGIN, THRONE_LAYERS, THRONE_MOONS, THRONE_ORBIT_MASK, THRONE_SKY_RECT,
-    THRONE_STAGE_B, THRONE_STAGE_H, THRONE_STAR, THRONE_STARS, THRONE_STAR_W, THRONE_SUN_BOX,
-    THRONE_SUN_CORE, THRONE_SUN_DASH, THRONE_SUN_RAYS, THRONE_WHEEL,
+    THRONE_BODY, THRONE_CLOUDS, THRONE_CLOUD_IMGS, THRONE_COLS, THRONE_EYES, THRONE_EYE_SHIFT,
+    THRONE_EYE_Z, THRONE_GRID, THRONE_HEAD, THRONE_HEAD_ORIGIN, THRONE_HEAD_Z, THRONE_LAYERS,
+    THRONE_MOONS, THRONE_ORBIT_MASK, THRONE_SKY_RECT, THRONE_STAGE_B, THRONE_STAGE_H, THRONE_STAR,
+    THRONE_STARS, THRONE_STAR_W, THRONE_SUN_BOX, THRONE_SUN_CORE, THRONE_SUN_DASH, THRONE_SUN_RAYS,
+    THRONE_TAIL, THRONE_TAIL_ORIGIN, THRONE_TAIL_Z, THRONE_WHEEL,
 };
-use super::SpriteStackSheetDuo;
+use super::{SpriteStackSheetDuo, StackPart};
 
 const BASE: &str = "/assets/mascot/throne";
 
@@ -57,13 +60,33 @@ pub fn Throne(
     let sun_style = format!("left:{sl}%;bottom:{sb}%;width:{sw}%");
     let body_src = format!("{BASE}/body-{pose}-{}.webp", find(&THRONE_BODY, pose));
     let head_src = format!("{BASE}/head-{head}-{}.webp", find(&THRONE_HEAD, head));
+    // 醒著才有眼珠（獨立一疊，跟著蒼蠅在眼眶裡左右移；throne_fly.rs）
+    let eyes = (!asleep).then(|| {
+        (
+            format!("{BASE}/eyes-{THRONE_EYES}.webp"),
+            THRONE_EYE_Z.0,
+            THRONE_EYE_Z.1,
+        )
+    });
+    // 醒著尾巴是獨立一疊、繞根部左右甩（style.css .throne-tail）；睡覺的尾巴畫在身體圖集裡
+    let tail = (!asleep).then(|| StackPart {
+        src: format!("{BASE}/tail-{THRONE_TAIL}.webp"),
+        z: THRONE_TAIL_Z,
+        origin: THRONE_TAIL_ORIGIN,
+        class: "throne-tail".to_string(),
+    });
+    let (hz0, hz1) = THRONE_HEAD_Z;
+    let stage_ref = NodeRef::<leptos::html::Div>::new();
+    let zone_ref = NodeRef::<leptos::html::Div>::new();
     view! {
       <div
         class="throne"
         class:throne-asleep=asleep
+        node_ref=stage_ref
         style=format!(
             "--mh:{THRONE_STAGE_H};--mb:{THRONE_STAGE_B};--orbit-mask:url('{BASE}/orbit-mask-{THRONE_ORBIT_MASK}.webp');\
-             --wx:{wx}%;--wy:{wy}%"
+             --wx:{wx}%;--wy:{wy}%;--hz0:{hz0};--hzs:{};--eye-shift:{THRONE_EYE_SHIFT}",
+            hz1.saturating_sub(hz0).max(1)
         )
         aria-hidden="true"
       >
@@ -75,6 +98,8 @@ pub fn Throne(
           grid=THRONE_GRID
           head_class="throne-head"
           head_origin=THRONE_HEAD_ORIGIN
+          head_extra=eyes
+          body_extra=tail
           class="throne-stack"
         />
         // 天空套椅背遮罩（只在椅背、被貓擋住）；轉輪上夜空組（月亮＋星星）在上、太陽在轉軸對面，一轉就一升一降
@@ -114,6 +139,12 @@ pub fn Throne(
             .collect_view()}
         </div>
         </div>
+        // 蒼蠅（醒著才有）：活動區比舞台大、overflow 裁切，飛進飛出不撐版面
+        {(!asleep).then(|| view! {
+          <div class="throne-flyzone" node_ref=zone_ref>
+            <ThroneFly stage_ref=stage_ref zone_ref=zone_ref />
+          </div>
+        })}
       </div>
     }
 }

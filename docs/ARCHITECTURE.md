@@ -321,6 +321,13 @@ spec：`docs/superpowers/specs/2026-11-22-shop-interest-design.md`。用登記�
   24 秒內轉 180° 再轉 180°——月亮轉下去、太陽轉上來（一升一降），轉下去就沉到貓身後、出椅背就被遮掉。`orbit-mask` 由產生器畫（椅背正面減去前方
   體素＋轉頭範圍）。站姿尾巴往後伸會埋進椅背，坐姿由 `m.tail` 拿掉後改從左側繞出、翹在扶手外。滿月夜不再整隻旋轉，
   只灑星點。減少動態效果：不轉頭、只顯示月亮、星星不公轉不自轉。切片由程式化體素模型產生（AI 產圖無法產出互相對齊的切片）。切片是點陣圖內容，不受 `:root` token 規則管。
+  **蒼蠅（2026-12-03 站長：吉祥物更生動）**：`components/throne_fly.rs` 一個 rAF 迴圈——蒼蠅從隨機邊、經 2–4 個隨機航點
+  飛向 `PERCHES`（王座石框／扶手／底座的停點，舞台 %）之一，越近越慢漸漸停下；停好後點頭兩下，4.5–7.5 秒後飛走、7–15 秒後
+  換路線再來。頭（只水平，夾在 `THRONE_HEAD_TURN` ±16°）與眼珠跟著蒼蠅：每格寫 `.throne` 的 `--yaw`／`--look`／`--nod`，
+  CSS `.throne-head` 轉頭＋點頭（越高的層往前低越多，`THRONE_HEAD_Z`）、`.stack-cell-c` 平移眼珠（`THRONE_EYE_SHIFT`）。
+  產生器把眼珠（TEAL＋反光）拆成 `eyes-<hash>`（原位改 INK 眼底）、醒著的尾巴拆成 `tail-<hash>`（`SpriteStackSheetDuo`
+  的 `head_extra`／`body_extra`；尾巴繞根部 `THRONE_TAIL_ORIGIN` 甩 ±10°，遮擋檢查含甩動範圍）。活動區 `.throne-flyzone`
+  比舞台寬並 overflow 裁切（不撐橫向捲軸）。睡著與減少動態效果時沒有蒼蠅、尾巴不甩。無音效。
 - **空間風水結果頁「你的房間」縮景（2026-11-22，spec `docs/superpowers/specs/2026-11-22-fengshui-diorama-design.md` §7）**：
   `SpriteStackParts{base, parts, grid, label, class}` 把多個零件的同層切片疊在同一個 `.stack-spin` 裡。
   零件＝每個可畫的選項一個（三房型 51 件，N=40、全域 TOP 明暗），`scripts/sprite-stack/fengshui_parts.py`
