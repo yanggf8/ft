@@ -21,19 +21,29 @@ use wasm_bindgen::JsCast;
 use super::throne_buzz::Buzz;
 use super::throne_stacks::{THRONE_HEAD_ORIGIN, THRONE_HEAD_TURN, THRONE_STAGE_H};
 
-/// 蒼蠅可以停的地方（舞台寬 x%、舞台高 y%，由上往下）：椅背頂框、椅背兩側框、扶手頂、底座邊——
-/// 都是王座的石面或底座，不停在貓身上。對照 `scripts/sprite-stack/throne.py` 的王座外形；改王座造型要重看。
-const PERCHES: [(f64, f64); 9] = [
-    (50.0, 3.0),
-    (34.0, 5.5),
-    (66.0, 5.5),
-    (13.5, 30.0),
-    (87.0, 33.0),
-    (21.5, 53.0),
-    (79.0, 54.0),
-    (12.0, 80.0),
-    (88.0, 80.0),
+/// 蒼蠅可以停的地方（舞台寬 x%、舞台高 y%（由上往下）、深度 z）：椅背頂框、椅背兩側框（最後面）、扶手頂（中間）、
+/// 底座邊（最前面）——都是王座的石面或底座，不停在貓身上。對照 `scripts/sprite-stack/throne.py` 的王座外形；改王座造型要重看。
+const PERCHES: [(f64, f64, f64); 9] = [
+    (50.0, 3.0, 0.05),
+    (34.0, 5.5, 0.05),
+    (66.0, 5.5, 0.05),
+    (13.5, 30.0, 0.08),
+    (87.0, 33.0, 0.08),
+    (21.5, 53.0, 0.32),
+    (79.0, 54.0, 0.32),
+    (12.0, 80.0, 0.45),
+    (88.0, 80.0, 0.45),
 ];
+
+/// 深度 z（0＝椅背那麼遠、1＝貼近鏡頭）→ 顯示倍率：近大遠小，立體感主要靠它與地面影子。
+pub(super) fn depth_scale(z: f64) -> f64 {
+    0.75 + 1.1 * z.clamp(0.0, 1.0)
+}
+
+/// 深度 z 處的地面高度（舞台寬單位，由上往下）：椅背腳（後）到底座前緣（前）。影子投在這裡。
+fn ground_y(z: f64) -> f64 {
+    (0.74 + 0.24 * z.clamp(0.0, 1.0)) * THRONE_STAGE_H as f64
+}
 
 /// 飛行速度上限（舞台寬／秒）與轉向力。
 const MAX_SPEED: f64 = 0.95;
@@ -68,10 +78,15 @@ enum Phase {
 
 struct Fly {
     phase: Phase,
-    /// 位置與速度（舞台寬單位；y 往下）
+    /// 位置與速度（舞台寬單位；y 往下）；z 深度（0 遠..1 近）與深度速度
     p: (f64, f64),
     v: (f64, f64),
-    waypoints: Vec<(f64, f64)>,
+    z: f64,
+    vz: f64,
+    /// 航點 (x, y, z)
+    waypoints: Vec<(f64, f64, f64)>,
+    /// 最後一段的落點（影子往這裡收攏）
+    perch: (f64, f64, f64),
     /// 停著時的朝向（度）
     rest_angle: f64,
     angle: f64,
@@ -91,19 +106,27 @@ struct Zone {
 
 impl Zone {
     /// 活動區外緣隨機一點（稍微在外面，飛進來時從邊上冒出）。
-    fn edge_point(self) -> (f64, f64) {
+    fn edge_point(self) -> (f64, f64, f64) {
         let m = 0.08;
+        let z = rnd_in(0.2, 1.0);
         match (rnd() * 3.0) as u32 {
-            0 => (self.l - m, rnd_in(self.t, self.b * 0.7)),
-            1 => (self.r + m, rnd_in(self.t, self.b * 0.7)),
-            _ => (rnd_in(self.l, self.r), self.t - m),
+            0 => (self.l - m, rnd_in(self.t, self.b * 0.7), z),
+            1 => (self.r + m, rnd_in(self.t, self.b * 0.7), z),
+            _ => (rnd_in(self.l, self.r), self.t - m, z),
         }
     }
 
-    fn inner_point(self) -> (f64, f64) {
+    /// 途中航點：深度兩極化（常常衝向鏡頭或退到椅背前），遠近變化才明顯。
+    fn inner_point(self) -> (f64, f64, f64) {
+        let z = if rnd() < 0.5 {
+            rnd_in(0.0, 0.3)
+        } else {
+            rnd_in(0.6, 1.0)
+        };
         (
             rnd_in(self.l + 0.05, self.r - 0.05),
             rnd_in(self.t + 0.05, self.b * 0.75),
+            z,
         )
     }
 
@@ -120,7 +143,10 @@ impl Fly {
             phase: Phase::Away(now + rnd_in(1.2, 3.0)),
             p: (-1.0, -1.0),
             v: (0.0, 0.0),
+            z: 0.5,
+            vz: 0.0,
             waypoints: Vec::new(),
+            perch: (0.5, 0.0, 0.0),
             rest_angle: 0.0,
             angle: 0.0,
             yaw: 0.0,
@@ -130,17 +156,22 @@ impl Fly {
     }
 
     fn start_flight(&mut self, zone: Zone) {
-        self.p = zone.edge_point();
+        let (ex, ey, ez) = zone.edge_point();
+        self.p = (ex, ey);
+        self.z = ez;
+        self.vz = 0.0;
         let (dx, dy) = (rnd_in(-0.3, 0.3), rnd_in(-0.1, 0.3));
         self.v = (
             (0.5 - self.p.0).signum() * 0.5 + dx,
             (0.3 - self.p.1).signum() * 0.2 + dy,
         );
-        let (px, py) = PERCHES[(rnd() * PERCHES.len() as f64) as usize % PERCHES.len()];
+        let (px, py, pz) = PERCHES[(rnd() * PERCHES.len() as f64) as usize % PERCHES.len()];
         let perch = (
             px / 100.0 + rnd_in(-0.015, 0.015),
             py / 100.0 * THRONE_STAGE_H as f64,
+            pz,
         );
+        self.perch = perch;
         let n = 2 + (rnd() * 3.0) as usize;
         self.waypoints = (0..n).map(|_| zone.inner_point()).collect();
         self.waypoints.push(perch);
@@ -151,6 +182,7 @@ impl Fly {
     fn start_leaving(&mut self, zone: Zone) {
         self.waypoints = vec![zone.inner_point(), zone.edge_point()];
         self.v = (rnd_in(-0.3, 0.3), -0.4);
+        self.vz = rnd_in(-0.2, 0.5);
         self.phase = Phase::Leaving;
     }
 
@@ -188,15 +220,15 @@ impl Fly {
         let Some(&wp) = self.waypoints.first() else {
             return;
         };
-        let (dx, dy) = (wp.0 - self.p.0, wp.1 - self.p.1);
-        let dist = dx.hypot(dy).max(1e-6);
+        let (dx, dy, dz) = (wp.0 - self.p.0, wp.1 - self.p.1, wp.2 - self.z);
+        let dist = dx.hypot(dy).hypot(dz).max(1e-6);
         // 越接近落點越慢（漸漸停下）；途中的航點全速、帶亂飛
         let speed = if landing {
             MAX_SPEED * (dist / 0.35).min(1.0)
         } else {
             MAX_SPEED
         };
-        let want = (dx / dist * speed, dy / dist * speed);
+        let want = (dx / dist * speed, dy / dist * speed, dz / dist * speed);
         let jitter = if landing {
             (dist / 0.35).min(1.0) * 2.5
         } else {
@@ -204,16 +236,20 @@ impl Fly {
         };
         self.v.0 += ((want.0 - self.v.0) * STEER + rnd_in(-jitter, jitter)) * dt;
         self.v.1 += ((want.1 - self.v.1) * STEER + rnd_in(-jitter, jitter)) * dt;
+        self.vz += ((want.2 - self.vz) * STEER + rnd_in(-jitter, jitter) * 0.6) * dt;
         self.p.0 += self.v.0 * dt;
         self.p.1 += self.v.1 * dt;
+        self.z = (self.z + self.vz * dt).clamp(-0.05, 1.1);
         let sp = self.v.0.hypot(self.v.1);
         if sp > 0.02 {
             self.angle = self.v.1.atan2(self.v.0).to_degrees() + 90.0;
         }
         if landing {
             if dist < 0.006 && sp < 0.05 {
-                self.p = wp;
+                self.p = (wp.0, wp.1);
+                self.z = wp.2;
                 self.v = (0.0, 0.0);
+                self.vz = 0.0;
                 self.waypoints.clear();
                 self.phase = Phase::Landed(t, t + rnd_in(4.5, 7.5));
             }
@@ -226,6 +262,32 @@ impl Fly {
         if self.phase == Phase::Leaving && zone.outside(self.p) {
             self.phase = Phase::Away(t + rnd_in(7.0, 15.0));
         }
+    }
+
+    /// 地面影子：(x, y, 不透明度, 倍率)。飛得越高（離地面越遠）影子越淡越散；
+    /// 最後一段往落點收攏，停好後就貼在腳下。
+    fn shadow(&self) -> (f64, f64, f64, f64) {
+        let s = depth_scale(self.z);
+        let g = ground_y(self.z);
+        let h = (g - self.p.1).max(0.0);
+        let (mut x, mut y) = (self.p.0, g);
+        let mut a = 0.32 * (1.0 - (h / 0.9).min(1.0)) + 0.04;
+        let landing = self.phase == Phase::Flying && self.waypoints.len() == 1;
+        let landed = matches!(self.phase, Phase::Landed(..));
+        if landing || landed {
+            let (px, py, pz) = self.perch;
+            let d = (px - self.p.0).hypot(py - self.p.1).hypot(pz - self.z);
+            let b = if landed {
+                1.0
+            } else {
+                (1.0 - d / 0.45).clamp(0.0, 1.0)
+            };
+            let (tx, ty) = (self.p.0 + 0.006, self.p.1 + 0.02 * s);
+            x += (tx - x) * b;
+            y += (ty - y) * b;
+            a += (0.3 - a) * b;
+        }
+        (x, y, a, s * (1.0 + 0.6 * (h / 0.9).min(1.0)))
     }
 
     fn visible(&self) -> bool {
@@ -253,6 +315,7 @@ pub fn ThroneFly(
     muted: RwSignal<bool>,
 ) -> impl IntoView {
     let fly_ref = NodeRef::<leptos::html::Div>::new();
+    let shadow_ref = NodeRef::<leptos::html::Div>::new();
     // on_cleanup 要求 Send：用原子旗標（wasm 單執行緒，等同 Cell）。卸載後由下一格 rAF 收拾
     // （拿掉事件監聽、關掉 AudioContext）——所以卸載時不取消 rAF。
     let alive = Arc::new(AtomicBool::new(true));
@@ -260,9 +323,12 @@ pub fn ThroneFly(
     Effect::new({
         let alive = alive.clone();
         move |_| {
-            let (Some(stage), Some(zone_el), Some(fly_el)) =
-                (stage_ref.get(), zone_ref.get(), fly_ref.get())
-            else {
+            let (Some(stage), Some(zone_el), Some(fly_el), Some(shadow_el)) = (
+                stage_ref.get(),
+                zone_ref.get(),
+                fly_ref.get(),
+                shadow_ref.get(),
+            ) else {
                 return;
             };
             if reduced_motion() {
@@ -361,12 +427,44 @@ pub fn ThroneFly(
                     };
                     let px = ox + (fly.p.0 + bx) * sw;
                     let py = oy + (fly.p.1 + by) * sw;
+                    // 立體感：近大遠小、貼近鏡頭時失焦
+                    let sc = depth_scale(fly.z);
+                    let blur = ((fly.z - 0.8) * 6.0).max(0.0);
                     let fs = web_sys::HtmlElement::style(&fly_el);
                     let _ = fs.set_property(
                         "transform",
-                        &format!("translate({px:.1}px,{py:.1}px) rotate({angle:.1}deg)"),
+                        &format!(
+                            "translate({px:.1}px,{py:.1}px) rotate({angle:.1}deg) scale({sc:.3})"
+                        ),
+                    );
+                    let _ = fs.set_property(
+                        "filter",
+                        &if blur > 0.05 {
+                            format!("blur({blur:.2}px)")
+                        } else {
+                            String::new()
+                        },
                     );
                     let _ = fs.set_property("opacity", if fly.visible() { "1" } else { "0" });
+                    // 地面影子
+                    let (hx, hy, ha, hs) = fly.shadow();
+                    let hs_style = web_sys::HtmlElement::style(&shadow_el);
+                    let _ = hs_style.set_property(
+                        "transform",
+                        &format!(
+                            "translate({:.1}px,{:.1}px) scale({hs:.3})",
+                            ox + hx * sw,
+                            oy + hy * sw
+                        ),
+                    );
+                    let _ = hs_style.set_property(
+                        "opacity",
+                        &if fly.visible() {
+                            format!("{ha:.3}")
+                        } else {
+                            "0".to_string()
+                        },
+                    );
                     let _ = fly_el.set_attribute("data-landed", if landed { "1" } else { "0" });
 
                     // 嗡嗡聲：飛的時候才有，越快越高越大聲、離吉祥物近大聲一點，左右聲像跟著蒼蠅
@@ -377,7 +475,9 @@ pub fn ThroneFly(
                         if on {
                             let flying = fly.visible() && !landed;
                             let sp = (fly.v.0.hypot(fly.v.1) / MAX_SPEED).min(1.2);
-                            let near = 1.0 / (1.0 + 2.0 * (fly.p.0 - 0.5).hypot(fly.p.1 - 0.6));
+                            // 離鏡頭越近越大聲（深度），也略看離吉祥物多近
+                            let near = (0.25 + 0.75 * fly.z.clamp(0.0, 1.0))
+                                * (1.0 / (1.0 + (fly.p.0 - 0.5).hypot(fly.p.1 - 0.6)));
                             let level = if flying {
                                 (0.35 + 0.65 * sp.min(1.0)) * (0.4 + 0.6 * near)
                             } else {
@@ -404,6 +504,7 @@ pub fn ThroneFly(
     on_cleanup(move || alive.store(false, Ordering::Relaxed));
 
     view! {
+      <div class="throne-fly-shadow" node_ref=shadow_ref></div>
       <div class="throne-fly" node_ref=fly_ref data-landed="0">
         <svg viewBox="0 0 9 11" shape-rendering="crispEdges">
           <g class="throne-fly-wing throne-fly-wing-l">
