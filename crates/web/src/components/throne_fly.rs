@@ -1,6 +1,6 @@
 //! 首頁月亮王座的蒼蠅（2026-12-03 站長：吉祥物要更生動）。
 //!
-//! 一隻蒼蠅從隨機的邊、沿隨機路線飛進來，越接近落點越慢，漸漸停在王座上的某處；吉祥物的頭（只轉水平）
+//! 一隻蒼蠅從遠方的小點（透視：大小＝1／距離）沿隨機路線飛近，越接近落點越慢，漸漸停在王座上的某處；吉祥物的頭（只轉水平）
 //! 與眼珠（在眼眶裡左右移）一路跟著蒼蠅，蒼蠅停好之後點頭示意。停一會兒就飛走，過一陣子再換路線飛進來。
 //!
 //! 一個 requestAnimationFrame 迴圈：每格先讀尺寸（上一格已繪製完，不會強制重排）、再寫——
@@ -21,31 +21,32 @@ use wasm_bindgen::JsCast;
 use super::throne_buzz::Buzz;
 use super::throne_stacks::{THRONE_HEAD_ORIGIN, THRONE_HEAD_TURN, THRONE_STAGE_H};
 
-/// 蒼蠅可以停的地方（舞台寬 x%、舞台高 y%（由上往下）、深度 z）：椅背頂框、椅背兩側框（最後面）、扶手頂（中間）、
-/// 底座邊（最前面）——都是王座的石面或底座，不停在貓身上。對照 `scripts/sprite-stack/throne.py` 的王座外形；改王座造型要重看。
+/// 蒼蠅可以停的地方：(舞台寬 x%, 舞台高 y%（由上往下）, 距離 D)。椅背頂框、椅背兩側框（最遠）、扶手頂、
+/// 底座邊（最近）——都是王座的石面或底座，不停在貓身上。對照 `scripts/sprite-stack/throne.py` 的王座外形；改造型要重看。
 const PERCHES: [(f64, f64, f64); 9] = [
-    (50.0, 3.0, 0.05),
-    (34.0, 5.5, 0.05),
-    (66.0, 5.5, 0.05),
-    (13.5, 30.0, 0.08),
-    (87.0, 33.0, 0.08),
-    (21.5, 53.0, 0.32),
-    (79.0, 54.0, 0.32),
-    (12.0, 80.0, 0.45),
-    (88.0, 80.0, 0.45),
+    (50.0, 3.0, 1.08),
+    (34.0, 5.5, 1.08),
+    (66.0, 5.5, 1.08),
+    (13.5, 30.0, 1.05),
+    (87.0, 33.0, 1.05),
+    (21.5, 53.0, 0.95),
+    (79.0, 54.0, 0.95),
+    (12.0, 80.0, 0.86),
+    (88.0, 80.0, 0.86),
 ];
 
-/// 深度 z（0＝椅背那麼遠、1＝貼近鏡頭）→ 顯示倍率：近大遠小，立體感主要靠它與地面影子。
-pub(super) fn depth_scale(z: f64) -> f64 {
-    0.75 + 1.1 * z.clamp(0.0, 1.0)
-}
+/// 透視（2026-12-03 站長：要從小點開始變大，不然像在地上爬）：世界座標 (X, Y, D)，D＝離鏡頭的距離，
+/// 王座那個平面 D＝1（舞台座標＝世界座標）。投影：螢幕＝消失點 V＋(世界−V)／D，大小＝1／D。
+/// 消失點在王座頂上方，遠處的蒼蠅是那附近的一個小點。
+const VANISH: (f64, f64) = (0.5, -0.06);
+/// 飛進來的起點距離（約 2px 的小點）、飛遠消失的距離、最近（貼鏡頭）。
+const D_FAR: f64 = 11.0;
+const D_GONE: f64 = 10.0;
+const D_NEAR: f64 = 0.4;
+/// 地面在王座平面上的螢幕高度（舞台高比例）：影子投在世界的地面 Y＝這裡。
+const GROUND_AT_THRONE: f64 = 0.82;
 
-/// 深度 z 處的地面高度（舞台寬單位，由上往下）：椅背腳（後）到底座前緣（前）。影子投在這裡。
-fn ground_y(z: f64) -> f64 {
-    (0.74 + 0.24 * z.clamp(0.0, 1.0)) * THRONE_STAGE_H as f64
-}
-
-/// 飛行速度上限（舞台寬／秒）與轉向力。
+/// 飛行速度上限（每單位距離的世界單位／秒：越遠走越快，螢幕上看起來速度一致）與轉向力。
 const MAX_SPEED: f64 = 0.95;
 const STEER: f64 = 4.2;
 /// 點頭：停好後多久開始（秒）、兩下的長度（秒）、幅度（頭頂往前低的層框 %）。
@@ -64,6 +65,24 @@ fn rnd_in(a: f64, b: f64) -> f64 {
     a + (b - a) * rnd()
 }
 
+/// 世界 → 螢幕（舞台寬單位）。
+fn project(x: f64, y: f64, d: f64) -> (f64, f64) {
+    (VANISH.0 + (x - VANISH.0) / d, VANISH.1 + (y - VANISH.1) / d)
+}
+
+/// 螢幕（在距離 d）→ 世界。
+fn unproject(sx: f64, sy: f64, d: f64) -> (f64, f64, f64) {
+    (
+        VANISH.0 + (sx - VANISH.0) * d,
+        VANISH.1 + (sy - VANISH.1) * d,
+        d,
+    )
+}
+
+fn ground_world() -> f64 {
+    GROUND_AT_THRONE * THRONE_STAGE_H as f64
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
     /// 不在畫面上，等到這個時間（秒）再飛進來
@@ -72,21 +91,21 @@ enum Phase {
     Flying,
     /// 停著：從這個時間（秒）開始、到這個時間飛走
     Landed(f64, f64),
-    /// 飛出畫面
+    /// 飛走（飛回遠方縮成小點，或從邊上飛出去）
     Leaving,
 }
 
 struct Fly {
     phase: Phase,
-    /// 位置與速度（舞台寬單位；y 往下）；z 深度（0 遠..1 近）與深度速度
-    p: (f64, f64),
-    v: (f64, f64),
-    z: f64,
-    vz: f64,
-    /// 航點 (x, y, z)
+    /// 世界位置 (X, Y, D) 與速度
+    w: (f64, f64, f64),
+    v: (f64, f64, f64),
+    /// 航點（世界座標）
     waypoints: Vec<(f64, f64, f64)>,
-    /// 最後一段的落點（影子往這裡收攏）
+    /// 落點（世界座標；影子最後收攏到這裡）
     perch: (f64, f64, f64),
+    /// 上一格的螢幕位置（算朝向）
+    last_screen: (f64, f64),
     /// 停著時的朝向（度）
     rest_angle: f64,
     angle: f64,
@@ -95,7 +114,7 @@ struct Fly {
     last_t: Option<f64>,
 }
 
-/// 舞台外框（舞台寬單位）：蒼蠅活動區（左、上、右、下）。
+/// 活動區（舞台寬單位、螢幕座標）：左、上、右、下。
 #[derive(Clone, Copy)]
 struct Zone {
     l: f64,
@@ -105,34 +124,30 @@ struct Zone {
 }
 
 impl Zone {
-    /// 活動區外緣隨機一點（稍微在外面，飛進來時從邊上冒出）。
-    fn edge_point(self) -> (f64, f64, f64) {
-        let m = 0.08;
-        let z = rnd_in(0.2, 1.0);
-        match (rnd() * 3.0) as u32 {
-            0 => (self.l - m, rnd_in(self.t, self.b * 0.7), z),
-            1 => (self.r + m, rnd_in(self.t, self.b * 0.7), z),
-            _ => (rnd_in(self.l, self.r), self.t - m, z),
-        }
-    }
-
-    /// 途中航點：深度兩極化（常常衝向鏡頭或退到椅背前），遠近變化才明顯。
+    /// 途中航點：螢幕上活動區內隨機一點、距離在近（0.45）到遠（2.6）之間（對數均勻，近遠都常見）。
     fn inner_point(self) -> (f64, f64, f64) {
-        let z = if rnd() < 0.5 {
-            rnd_in(0.0, 0.3)
-        } else {
-            rnd_in(0.6, 1.0)
-        };
-        (
+        let d = 0.45 * (2.6f64 / 0.45).powf(rnd());
+        unproject(
             rnd_in(self.l + 0.05, self.r - 0.05),
             rnd_in(self.t + 0.05, self.b * 0.75),
-            z,
+            d,
         )
     }
 
+    /// 從邊上飛出去的終點（螢幕外、中近距離）。
+    fn exit_point(self) -> (f64, f64, f64) {
+        let d = rnd_in(0.6, 1.4);
+        let m = 0.15;
+        let (sx, sy) = match (rnd() * 3.0) as u32 {
+            0 => (self.l - m, rnd_in(self.t, self.b * 0.7)),
+            1 => (self.r + m, rnd_in(self.t, self.b * 0.7)),
+            _ => (rnd_in(self.l, self.r), self.t - m),
+        };
+        unproject(sx, sy, d)
+    }
+
     fn outside(self, (x, y): (f64, f64)) -> bool {
-        // 比 edge_point 的外推（0.08）近：飛到邊外的航點前就算離開，不會折返
-        let m = 0.05;
+        let m = 0.08;
         x < self.l - m || x > self.r + m || y < self.t - m || y > self.b + m
     }
 }
@@ -141,12 +156,11 @@ impl Fly {
     fn new(now: f64) -> Self {
         Fly {
             phase: Phase::Away(now + rnd_in(1.2, 3.0)),
-            p: (-1.0, -1.0),
-            v: (0.0, 0.0),
-            z: 0.5,
-            vz: 0.0,
+            w: (VANISH.0, VANISH.1, D_FAR),
+            v: (0.0, 0.0, 0.0),
             waypoints: Vec::new(),
-            perch: (0.5, 0.0, 0.0),
+            perch: (0.5, 0.0, 1.0),
+            last_screen: (VANISH.0, VANISH.1),
             rest_angle: 0.0,
             angle: 0.0,
             yaw: 0.0,
@@ -155,35 +169,57 @@ impl Fly {
         }
     }
 
+    /// 從遠方的小點飛進來：起點在消失點附近（隨機偏一點）、距離 D_FAR。
     fn start_flight(&mut self, zone: Zone) {
-        let (ex, ey, ez) = zone.edge_point();
-        self.p = (ex, ey);
-        self.z = ez;
-        self.vz = 0.0;
-        let (dx, dy) = (rnd_in(-0.3, 0.3), rnd_in(-0.1, 0.3));
-        self.v = (
-            (0.5 - self.p.0).signum() * 0.5 + dx,
-            (0.3 - self.p.1).signum() * 0.2 + dy,
+        self.w = unproject(
+            VANISH.0 + rnd_in(-0.55, 0.55),
+            VANISH.1 + rnd_in(-0.05, 0.12),
+            D_FAR,
         );
-        let (px, py, pz) = PERCHES[(rnd() * PERCHES.len() as f64) as usize % PERCHES.len()];
-        let perch = (
+        self.v = (0.0, 0.0, -MAX_SPEED * D_FAR * 0.5);
+        self.last_screen = self.screen();
+        let (px, py, pd) = PERCHES[(rnd() * PERCHES.len() as f64) as usize % PERCHES.len()];
+        let perch = unproject(
             px / 100.0 + rnd_in(-0.015, 0.015),
             py / 100.0 * THRONE_STAGE_H as f64,
-            pz,
+            pd,
         );
         self.perch = perch;
-        let n = 2 + (rnd() * 3.0) as usize;
+        let n = 1 + (rnd() * 3.0) as usize;
         self.waypoints = (0..n).map(|_| zone.inner_point()).collect();
+        // 六成的航線途中會先衝到鏡頭前晃一下（最大、最近），再去降落
+        if rnd() < 0.6 {
+            let i = (rnd() * self.waypoints.len() as f64) as usize;
+            let (sx, sy) = project(
+                self.waypoints[i].0,
+                self.waypoints[i].1,
+                self.waypoints[i].2,
+            );
+            self.waypoints[i] = unproject(sx, sy, rnd_in(0.45, 0.65));
+        }
         self.waypoints.push(perch);
         self.rest_angle = rnd_in(-50.0, 50.0);
         self.phase = Phase::Flying;
     }
 
+    /// 飛走：一半飛回遠方縮成小點，一半從邊上飛出去。
     fn start_leaving(&mut self, zone: Zone) {
-        self.waypoints = vec![zone.inner_point(), zone.edge_point()];
-        self.v = (rnd_in(-0.3, 0.3), -0.4);
-        self.vz = rnd_in(-0.2, 0.5);
+        let last = if rnd() < 0.5 {
+            unproject(
+                VANISH.0 + rnd_in(-0.5, 0.5),
+                VANISH.1 + rnd_in(-0.05, 0.1),
+                D_FAR + 2.0,
+            )
+        } else {
+            zone.exit_point()
+        };
+        self.waypoints = vec![zone.inner_point(), last];
+        self.v = (rnd_in(-0.3, 0.3), -0.5, rnd_in(-0.2, 0.4));
         self.phase = Phase::Leaving;
+    }
+
+    fn screen(&self) -> (f64, f64) {
+        project(self.w.0, self.w.1, self.w.2)
     }
 
     /// 推進一格；回傳此刻的點頭量（層框 %）。
@@ -220,74 +256,89 @@ impl Fly {
         let Some(&wp) = self.waypoints.first() else {
             return;
         };
-        let (dx, dy, dz) = (wp.0 - self.p.0, wp.1 - self.p.1, wp.2 - self.z);
-        let dist = dx.hypot(dy).hypot(dz).max(1e-6);
-        // 越接近落點越慢（漸漸停下）；途中的航點全速、帶亂飛
+        let (dx, dy, dd) = (wp.0 - self.w.0, wp.1 - self.w.1, wp.2 - self.w.2);
+        let dist = dx.hypot(dy).hypot(dd).max(1e-6);
+        // 遠處走得快（螢幕上速度差不多），但比等比慢一些——從小點飛近約 3.5 秒，看得出由小變大；
+        // 越接近落點越慢（漸漸停下）
+        let d = self.w.2;
+        let reach = if d > 1.0 {
+            1.0 + (d - 1.0) * 0.55
+        } else {
+            d.max(0.6)
+        };
         let speed = if landing {
-            MAX_SPEED * (dist / 0.35).min(1.0)
+            MAX_SPEED * reach * (dist / 0.35).min(1.0)
         } else {
-            MAX_SPEED
+            MAX_SPEED * reach
         };
-        let want = (dx / dist * speed, dy / dist * speed, dz / dist * speed);
-        let jitter = if landing {
-            (dist / 0.35).min(1.0) * 2.5
-        } else {
-            5.0
-        };
+        let want = (dx / dist * speed, dy / dist * speed, dd / dist * speed);
+        let jitter = reach
+            * if landing {
+                (dist / 0.35).min(1.0) * 2.5
+            } else {
+                5.0
+            };
         self.v.0 += ((want.0 - self.v.0) * STEER + rnd_in(-jitter, jitter)) * dt;
         self.v.1 += ((want.1 - self.v.1) * STEER + rnd_in(-jitter, jitter)) * dt;
-        self.vz += ((want.2 - self.vz) * STEER + rnd_in(-jitter, jitter) * 0.6) * dt;
-        self.p.0 += self.v.0 * dt;
-        self.p.1 += self.v.1 * dt;
-        self.z = (self.z + self.vz * dt).clamp(-0.05, 1.1);
-        let sp = self.v.0.hypot(self.v.1);
-        if sp > 0.02 {
-            self.angle = self.v.1.atan2(self.v.0).to_degrees() + 90.0;
+        self.v.2 += ((want.2 - self.v.2) * STEER + rnd_in(-jitter, jitter) * 0.5) * dt;
+        self.w.0 += self.v.0 * dt;
+        self.w.1 += self.v.1 * dt;
+        self.w.2 = (self.w.2 + self.v.2 * dt).clamp(D_NEAR, D_FAR + 3.0);
+        let s = self.screen();
+        let (sdx, sdy) = (s.0 - self.last_screen.0, s.1 - self.last_screen.1);
+        if sdx.hypot(sdy) > 0.0015 {
+            self.angle = sdy.atan2(sdx).to_degrees() + 90.0;
         }
+        self.last_screen = s;
+        let arrive = if landing { 0.006 } else { 0.12 * reach };
         if landing {
-            if dist < 0.006 && sp < 0.05 {
-                self.p = (wp.0, wp.1);
-                self.z = wp.2;
-                self.v = (0.0, 0.0);
-                self.vz = 0.0;
+            if dist < arrive && self.v.0.hypot(self.v.1).hypot(self.v.2) < 0.05 {
+                self.w = wp;
+                self.v = (0.0, 0.0, 0.0);
                 self.waypoints.clear();
                 self.phase = Phase::Landed(t, t + rnd_in(4.5, 7.5));
             }
-        } else if dist < 0.1 {
+        } else if dist < arrive && self.waypoints.len() > 1 {
             self.waypoints.remove(0);
-            if self.phase == Phase::Leaving && self.waypoints.is_empty() {
-                self.waypoints.push(zone.edge_point());
-            }
         }
-        if self.phase == Phase::Leaving && zone.outside(self.p) {
+        if self.phase == Phase::Leaving && (self.w.2 > D_GONE + 1.5 || zone.outside(s)) {
             self.phase = Phase::Away(t + rnd_in(7.0, 15.0));
         }
     }
 
-    /// 地面影子：(x, y, 不透明度, 倍率)。飛得越高（離地面越遠）影子越淡越散；
-    /// 最後一段往落點收攏，停好後就貼在腳下。
+    /// 遠處淡入／淡出（D_GONE 以外漸漸看不到）。
+    fn alpha(&self) -> f64 {
+        if !self.visible() {
+            return 0.0;
+        }
+        ((D_GONE + 1.5 - self.w.2) / 2.5).clamp(0.0, 1.0)
+    }
+
+    /// 地面影子（螢幕座標）：(x, y, 不透明度, 倍率)。照同一套透視投到地面；飛得越高越淡越散、越遠越淡；
+    /// 最後一段往落點收攏，停好後貼在腳下。
     fn shadow(&self) -> (f64, f64, f64, f64) {
-        let s = depth_scale(self.z);
-        let g = ground_y(self.z);
-        let h = (g - self.p.1).max(0.0);
-        let (mut x, mut y) = (self.p.0, g);
-        let mut a = 0.32 * (1.0 - (h / 0.9).min(1.0)) + 0.04;
+        let d = self.w.2;
+        let g = ground_world();
+        let h = (g - self.w.1).max(0.0);
+        let (mut x, mut y) = project(self.w.0, g, d);
+        let mut a = (0.32 * (1.0 - (h / 0.9).min(1.0)) + 0.05) * (2.0 / d).min(1.0);
         let landing = self.phase == Phase::Flying && self.waypoints.len() == 1;
         let landed = matches!(self.phase, Phase::Landed(..));
         if landing || landed {
-            let (px, py, pz) = self.perch;
-            let d = (px - self.p.0).hypot(py - self.p.1).hypot(pz - self.z);
+            let (px, py, pd) = self.perch;
+            let dist = (px - self.w.0).hypot(py - self.w.1).hypot(pd - d);
             let b = if landed {
                 1.0
             } else {
-                (1.0 - d / 0.45).clamp(0.0, 1.0)
+                (1.0 - dist / 0.45).clamp(0.0, 1.0)
             };
-            let (tx, ty) = (self.p.0 + 0.006, self.p.1 + 0.02 * s);
+            let (fx, fy) = self.screen();
+            let (tx, ty) = (fx + 0.006, fy + 0.02 / d);
             x += (tx - x) * b;
             y += (ty - y) * b;
             a += (0.3 - a) * b;
         }
-        (x, y, a, s * (1.0 + 0.6 * (h / 0.9).min(1.0)))
+        (x, y, a * self.alpha(), (1.0 + 0.6 * (h / 0.9).min(1.0)) / d)
     }
 
     fn visible(&self) -> bool {
@@ -399,11 +450,14 @@ pub fn ThroneFly(
 
                     // 頭（只轉水平）與眼珠跟著蒼蠅；蒼蠅不在時慢慢回正
                     let head_x = THRONE_HEAD_ORIGIN.0 as f64 / 100.0;
-                    let (yaw_to, look_to, rate) = if fly.visible() {
-                        let dx = fly.p.0 - head_x;
+                    let (fsx, fsy) = fly.screen();
+                    // 遠處的小點還不太注意，飛近了才轉頭盯著
+                    let attention = ((5.0 - fly.w.2) / 3.0).clamp(0.0, 1.0);
+                    let (yaw_to, look_to, rate) = if fly.visible() && attention > 0.0 {
+                        let dx = fsx - head_x;
                         (
-                            -(dx / 0.6).clamp(-1.0, 1.0) * THRONE_HEAD_TURN as f64,
-                            (dx / 0.3).clamp(-1.0, 1.0),
+                            -(dx / 0.6).clamp(-1.0, 1.0) * THRONE_HEAD_TURN as f64 * attention,
+                            (dx / 0.3).clamp(-1.0, 1.0) * attention,
                             1.0,
                         )
                     } else {
@@ -419,17 +473,21 @@ pub fn ThroneFly(
                     let _ = s.set_property("--nod", &format!("{nod:.2}"));
                     let landed = matches!(fly.phase, Phase::Landed(..));
                     let angle = if landed { fly.rest_angle } else { fly.angle };
-                    // 飛行時加一點高頻抖動（嗡嗡感），停著不抖
+                    // 飛行時：懸停般上下浮動＋高頻抖動（嗡嗡感），幅度隨距離縮小；停著不動
+                    let d = fly.w.2;
                     let (bx, by) = if landed {
                         (0.0, 0.0)
                     } else {
-                        ((t * 53.0).sin() * 0.004, (t * 41.0).cos() * 0.004)
+                        (
+                            (t * 53.0).sin() * 0.004 / d,
+                            ((t * 41.0).cos() * 0.004 + (t * 6.5).sin() * 0.012) / d,
+                        )
                     };
-                    let px = ox + (fly.p.0 + bx) * sw;
-                    let py = oy + (fly.p.1 + by) * sw;
-                    // 立體感：近大遠小、貼近鏡頭時失焦
-                    let sc = depth_scale(fly.z);
-                    let blur = ((fly.z - 0.8) * 6.0).max(0.0);
+                    let px = ox + (fsx + bx) * sw;
+                    let py = oy + (fsy + by) * sw;
+                    // 透視：大小＝1／D（遠處至少留一個小點）、貼近鏡頭時失焦
+                    let sc = (1.0 / d).max(0.1);
+                    let blur = ((0.75 - d) * 8.0).max(0.0);
                     let fs = web_sys::HtmlElement::style(&fly_el);
                     let _ = fs.set_property(
                         "transform",
@@ -445,7 +503,7 @@ pub fn ThroneFly(
                             String::new()
                         },
                     );
-                    let _ = fs.set_property("opacity", if fly.visible() { "1" } else { "0" });
+                    let _ = fs.set_property("opacity", &format!("{:.3}", fly.alpha()));
                     // 地面影子
                     let (hx, hy, ha, hs) = fly.shadow();
                     let hs_style = web_sys::HtmlElement::style(&shadow_el);
@@ -457,14 +515,7 @@ pub fn ThroneFly(
                             oy + hy * sw
                         ),
                     );
-                    let _ = hs_style.set_property(
-                        "opacity",
-                        &if fly.visible() {
-                            format!("{ha:.3}")
-                        } else {
-                            "0".to_string()
-                        },
-                    );
+                    let _ = hs_style.set_property("opacity", &format!("{ha:.3}"));
                     let _ = fly_el.set_attribute("data-landed", if landed { "1" } else { "0" });
 
                     // 嗡嗡聲：飛的時候才有，越快越高越大聲、離吉祥物近大聲一點，左右聲像跟著蒼蠅
@@ -474,17 +525,18 @@ pub fn ThroneFly(
                         b.set_running(on);
                         if on {
                             let flying = fly.visible() && !landed;
-                            let sp = (fly.v.0.hypot(fly.v.1) / MAX_SPEED).min(1.2);
-                            // 離鏡頭越近越大聲（深度），也略看離吉祥物多近
-                            let near = (0.25 + 0.75 * fly.z.clamp(0.0, 1.0))
-                                * (1.0 / (1.0 + (fly.p.0 - 0.5).hypot(fly.p.1 - 0.6)));
+                            let sp = (fly.v.0.hypot(fly.v.1).hypot(fly.v.2)
+                                / (MAX_SPEED * d.max(0.6)))
+                            .min(1.2);
+                            // 聲音大小跟距離走（1／D）：遠處的小點幾乎聽不到，衝到鏡頭前最大聲
+                            let near = (0.8 / d).min(1.0);
                             let level = if flying {
                                 (0.35 + 0.65 * sp.min(1.0)) * (0.4 + 0.6 * near)
                             } else {
                                 0.0
                             };
                             let freq = 175.0 + 55.0 * sp + rnd_in(-6.0, 6.0);
-                            b.set(level, freq, (fly.p.0 - 0.5) / 0.8);
+                            b.set(level, freq, (fsx - 0.5) / 0.8);
                         }
                     }
                 }
