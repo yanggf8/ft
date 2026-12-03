@@ -1675,23 +1675,19 @@ input[type="range"]:disabled { opacity: 0.6; }
   position: absolute; top: -18%; bottom: -2%; left: calc((100% - var(--fzw)) / 2); width: var(--fzw);
   overflow: hidden; pointer-events: none;
 }
-/* 傳送門黑洞（throne_bat.rs 每格寫 transform 的位置與開合大小）：蝙蝠從洞心以遠方小點飛出、飛回遠方時鑽回去。
-   扁橢圓（看過去有透視）、深紫洞心＋發光邊緣＋慢轉的旋渦。 */
-.throne-portal {
-  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.26); aspect-ratio: 1.8 / 1;
-  margin: calc(var(--mw) * -0.0722) 0 0 calc(var(--mw) * -0.13); opacity: 0; will-change: transform;
-  border-radius: 50%; overflow: hidden;
-  background: radial-gradient(closest-side, #07030f 0%, #150a2c 48%, #3d2577 72%, #8f6ad8 88%, rgba(190, 160, 255, 0) 100%);
-  box-shadow: 0 0 calc(var(--mw) * 0.03) rgba(150, 110, 240, 0.55);
+/* 三色箭靶（throne_bat.rs 每格寫位置 transform 與開合 --k 0..1.08）：靶心金先出現、紅環、藍環依序長出來
+   （關時由外往內收），蝙蝠從靶心以遠方小點飛出。亮色靶心讓深色小點一開始就看得到（黑洞版看不到，像從邊緣冒出）。
+   微扁（1.25:1）＝稍微斜看的靶面；白細線分隔各環。 */
+.throne-target {
+  --k: 0;
+  position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.24); aspect-ratio: 1.25 / 1;
+  margin: calc(var(--mw) * -0.096) 0 0 calc(var(--mw) * -0.12); opacity: 0; will-change: transform;
+  filter: drop-shadow(0 calc(var(--mw) * 0.006) calc(var(--mw) * 0.012) rgba(40, 28, 70, 0.35));
 }
-.throne-portal-swirl {
-  position: absolute; inset: -40% -10%;
-  background: repeating-conic-gradient(from 0deg, rgba(190, 160, 255, 0.28) 0deg 14deg, rgba(0, 0, 0, 0) 14deg 45deg);
-  -webkit-mask-image: radial-gradient(closest-side, rgba(0, 0, 0, 0) 22%, #000 55%, rgba(0, 0, 0, 0) 92%);
-  mask-image: radial-gradient(closest-side, rgba(0, 0, 0, 0) 22%, #000 55%, rgba(0, 0, 0, 0) 92%);
-  animation: throne-portal-spin 2.4s linear infinite;
-}
-@keyframes throne-portal-spin { to { transform: rotate(360deg); } }
+.throne-target-ring { position: absolute; inset: 0; border-radius: 50%; border: calc(var(--mw) * 0.004) solid #fff; }
+.throne-target-blue { background: #4f78d8; transform: scale(clamp(0, calc(var(--k) * 3 - 2), 1.08)); }
+.throne-target-red { inset: 18%; background: #e0566b; transform: scale(clamp(0, calc(var(--k) * 3 - 1), 1.08)); }
+.throne-target-gold { inset: 36%; background: #ffd25a; transform: scale(clamp(0, calc(var(--k) * 3), 1.08)); }
 /* 地面影子（throne_bat.rs 每格寫 transform／opacity）：飛高淡而散、降落時收到腳下 */
 .throne-bat-shadow {
   position: absolute; left: 0; top: 0; width: calc(var(--mw) * 0.1); height: calc(var(--mw) * 0.026);

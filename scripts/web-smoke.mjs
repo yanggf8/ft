@@ -212,7 +212,7 @@ async function main() {
         const said = await p.locator('p.mascot-say').count();
         step('新月夜叫醒月亮貓有台詞', said > 0);
       }
-      // 蝙蝠（2026-12-03 蒼蠅→蝙蝠）：醒著才有；傳送門開、幾秒內飛出來，頭（--yaw）跟著轉，
+      // 蝙蝠（2026-12-03 蒼蠅→蝙蝠）：醒著才有；箭靶長出來、幾秒內從靶心飛出，頭（--yaw）跟著轉，
       // 有眼珠、驚訝嘴、尾巴三疊；飛行中不撐出橫向捲軸
       const fly = await p.evaluate(async () => {
         const f = document.querySelector('.throne-bat');
@@ -229,11 +229,11 @@ async function main() {
           found: true, seen, yaw, ovf,
           eyes: document.querySelectorAll('.throne-head .throne-eyes').length,
           mouth: document.querySelectorAll('.throne-head .throne-mouth-o').length,
-          portal: !!document.querySelector('.throne-portal'),
+          portal: !!document.querySelector('.throne-target'),
           tail: document.querySelectorAll('.throne-tail .stack-cell-d').length,
         };
       });
-      step('首頁王座蝙蝠從傳送門飛出、頭跟著轉、眼珠／驚訝嘴／尾巴在、不撐捲軸',
+      step('首頁王座蝙蝠從箭靶飛出、頭跟著轉、眼珠／驚訝嘴／尾巴在、不撐捲軸',
         fly.found && fly.seen && fly.yaw > 0.5 && fly.eyes > 0 && fly.mouth > 0 && fly.portal && fly.tail > 0 && fly.ovf <= 0,
         JSON.stringify(fly));
       // 蝙蝠聲開關：切到關（aria-pressed=false、記在 localStorage）再切回開（淨零：鍵被移除）

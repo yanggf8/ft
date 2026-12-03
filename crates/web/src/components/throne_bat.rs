@@ -86,9 +86,9 @@ fn ground_world() -> f64 {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
-    /// 不在畫面上，等到這個時間（秒）再開傳送門
+    /// 不在畫面上，等到這個時間（秒）再開箭靶
     Away(f64),
-    /// 傳送門正在打開，到這個時間蝙蝠從洞裡飛出來
+    /// 箭靶正在打開，到這個時間蝙蝠從洞裡飛出來
     Opening(f64),
     /// 飛向航點；最後一個航點是落點
     Flying,
@@ -98,7 +98,7 @@ enum Phase {
     Leaving,
 }
 
-/// 傳送門（黑洞，2026-12-04 站長：蝙蝠要從洞裡飛出來）：螢幕位置、開始打開的時間、開始關上的時間。
+/// 箭靶（2026-12-04 站長：蝙蝠要從洞裡飛出來→黑洞太黑、蝙蝠像從邊飛出→改三色箭靶，從靶心長出來）：螢幕位置、開始打開的時間、開始關上的時間。
 /// 蝙蝠從洞心以遠方小點（D_FAR）飛出；飛回遠方離開時也在同一套透視的遠點開洞讓它飛進去。
 #[derive(Clone, Copy)]
 struct Portal {
@@ -108,7 +108,8 @@ struct Portal {
     close_at: Option<f64>,
 }
 
-const PORTAL_OPEN: f64 = 0.65;
+/// 箭靶打開（靶心→紅環→藍環依序長出）與收起的秒數。
+const PORTAL_OPEN: f64 = 1.0;
 const PORTAL_CLOSE: f64 = 0.5;
 
 impl Portal {
@@ -216,7 +217,7 @@ impl Bat {
     }
 
     /// 從遠方的小點飛進來：起點在消失點附近（隨機偏一點）、距離 D_FAR。
-    /// 傳送門位置：王座椅背頂左右兩側的天空（正上方是夜晚台詞泡泡，不擋），夾在活動區內。
+    /// 箭靶位置：王座椅背頂左右兩側的天空（正上方是夜晚台詞泡泡，不擋），夾在活動區內。
     fn portal_point(zone: Zone) -> (f64, f64) {
         let side = if rnd() < 0.5 { -1.0 } else { 1.0 };
         (
@@ -225,7 +226,7 @@ impl Bat {
         )
     }
 
-    /// 從傳送門的洞心飛出：起點＝洞的位置、距離 D_FAR（小點）。
+    /// 從箭靶的洞心飛出：起點＝洞的位置、距離 D_FAR（小點）。
     fn start_flight(&mut self, zone: Zone, (sx, sy): (f64, f64)) {
         self.w = unproject(sx, sy, D_FAR);
         self.v = (0.0, 0.0, -MAX_SPEED * D_FAR * 0.5);
@@ -257,7 +258,7 @@ impl Bat {
     /// 飛走：一半飛回遠方縮成小點，一半從邊上飛出去。
     fn start_leaving(&mut self, t: f64, zone: Zone) {
         let last = if rnd() < 0.5 {
-            // 飛回遠方：先在遠點開好傳送門（飛到那裡約 3 秒，提早 1 秒開），蝙蝠縮成小點鑽進洞裡
+            // 飛回遠方：先在遠點開好箭靶（飛到那裡約 3 秒，提早 1 秒開），蝙蝠縮成小點鑽進洞裡
             let (px, py) = Self::portal_point(zone);
             self.portal = Some(Portal {
                 x: px,
@@ -378,7 +379,7 @@ impl Bat {
             self.phase = Phase::Away(t + rnd_in(7.0, 15.0));
             self.surprise = Some((t, s));
         }
-        // 傳送門：飛出來、離洞夠遠就關上；鑽回洞裡（Away）之後也關上
+        // 箭靶：飛出來、離洞夠遠就關上；鑽回洞裡（Away）之後也關上
         if let Some(p) = self.portal.as_mut() {
             let gone = matches!(self.phase, Phase::Away(_));
             let out = self.phase == Phase::Flying && self.w.2 < 4.0;
@@ -427,7 +428,7 @@ impl Bat {
         !matches!(self.phase, Phase::Away(_) | Phase::Opening(_))
     }
 
-    /// 傳送門此刻的 (x, y, 大小)；關完就清掉。
+    /// 箭靶此刻的 (x, y, 大小)；關完就清掉。
     fn portal_now(&mut self, t: f64) -> Option<(f64, f64, f64)> {
         let p = self.portal?;
         match p.size(t) {
@@ -628,18 +629,15 @@ pub fn ThroneBat(
                         },
                     );
                     let _ = fs.set_property("opacity", &format!("{:.3}", bat.alpha()));
-                    // 傳送門（黑洞）
+                    // 箭靶：位置寫 transform，開合寫 --k（CSS 由靶心往外一圈圈長出來、關時由外往內收）
                     let ps = web_sys::HtmlElement::style(&portal_el);
                     match bat.portal_now(t) {
                         Some((qx, qy, qs)) => {
                             let _ = ps.set_property(
                                 "transform",
-                                &format!(
-                                    "translate({:.1}px,{:.1}px) scale({qs:.3})",
-                                    ox + qx * sw,
-                                    oy + qy * sw
-                                ),
+                                &format!("translate({:.1}px,{:.1}px)", ox + qx * sw, oy + qy * sw),
                             );
+                            let _ = ps.set_property("--k", &format!("{qs:.3}"));
                             let _ = ps.set_property("opacity", "1");
                         }
                         None => {
@@ -704,8 +702,11 @@ pub fn ThroneBat(
     on_cleanup(move || alive.store(false, Ordering::Relaxed));
 
     view! {
-      <div class="throne-portal" node_ref=portal_ref>
-        <div class="throne-portal-swirl"></div>
+      // 三色箭靶（外藍、中紅、靶心金，白線分隔）：從靶心長出來，蝙蝠從靶心以遠方小點飛出
+      <div class="throne-target" node_ref=portal_ref>
+        <div class="throne-target-ring throne-target-blue"></div>
+        <div class="throne-target-ring throne-target-red"></div>
+        <div class="throne-target-ring throne-target-gold"></div>
       </div>
       <div class="throne-bat-shadow" node_ref=shadow_ref></div>
       <div class="throne-bat" node_ref=bat_ref data-landed="0">
