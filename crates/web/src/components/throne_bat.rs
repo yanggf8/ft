@@ -25,9 +25,9 @@ use super::throne_stacks::{THRONE_HEAD_ORIGIN, THRONE_HEAD_TURN, THRONE_STAGE_H}
 /// 倒掛＝吊在椅背頂框內緣下（最遠）；其餘收翅坐著：椅背兩側框、扶手頂、底座邊（最近）——不停在貓身上。
 /// 對照 `scripts/sprite-stack/throne.py` 的王座外形；改造型要重看。
 const PERCHES: [(f64, f64, f64, bool); 9] = [
-    (50.0, 7.0, 1.08, true),
-    (37.0, 7.5, 1.08, true),
-    (63.0, 7.5, 1.08, true),
+    (50.0, 4.6, 1.08, true),
+    (37.0, 5.0, 1.08, true),
+    (63.0, 5.0, 1.08, true),
     (13.5, 28.0, 1.05, false),
     (87.0, 31.0, 1.05, false),
     (21.5, 51.0, 0.95, false),
